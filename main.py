@@ -10,11 +10,12 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-GEMINI_KEY = os.environ[AQ.Ab8RN6IiOqKyAvaWqCVg9q1AIhtBMlDT8a0lvBhkgzV-CAvBGA]
-PIXABAY_KEY = os.environ[59249460-ec766c6d673f3d105cda788bf]
-CLIENT_ID = os.environ[1025325977458-0krv3p3k2atca2lts23at4n8mf053dqn.apps.googleusercontent.com]
-CLIENT_SECRET = os.environ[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]
-REFRESH_TOKEN = os.environ[1//04pGom3J-oNjeCgYIARAAGAQSSQF-L9IrcdfnMrMdePaoLunGKGc4oDxJQP1DLLA6x8ymtaXebBNM3ad9VGUH8o9WUThFeboEr0m5H8rJxoPrX2HAP94Sh2zCPRg]
+GEMINI_KEY = os.environ["GEMINI_API_KEY"]
+PIXABAY_KEY = os.environ["PIXABAY_API_KEY"]
+CLIENT_ID = os.environ["YOUTUBE_CLIENT_ID"]
+CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
+REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
+
 
 TOPICS = [
     "How Small Businesses Replace Expensive Software With Free AI Agents",
