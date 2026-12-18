@@ -45,13 +45,13 @@ async def make_voiceover(text, output_file="voice.mp3"):
     await communicate.save(output_file)
 
 def download_clips(query, count=5):
-    url = f"https://pixabay.com{PIXABAY_KEY}&q={requests.utils.quote(query)}&per_page={count}&safesearch=true"
+    url = "https://" + f"https://pixabay.com{PIXABAY_KEY}&q={requests.utils.quote(query)}&per_page={count}&safesearch=true"
     data = requests.get(url, timeout=30).json()
     hits = data.get("hits", [])
     if not hits:
-        url = f"https://pixabay.com{PIXABAY_KEY}&q=technology&per_page={count}"
+        url = "https://" + f"https://pixabay.com{PIXABAY_KEY}&q=technology&per_page={count}"
         hits = requests.get(url, timeout=30).json().get("hits", [])
-    
+
     files = []
     for idx, hit in enumerate(hits[:count]):
         video_url = hit["videos"]["medium"]["url"]
@@ -78,7 +78,8 @@ def upload_to_youtube(video_file, meta):
     creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
-        token_uri="https://googleapis.com",
+ token_uri="https://" + "https://googleapis.com",
+
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
