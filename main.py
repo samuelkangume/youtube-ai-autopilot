@@ -75,7 +75,7 @@ def build_video(clip_files, audio_file="voice.mp3", output_file="final_video.mp4
     ], check=True)
 
 def upload_to_youtube(video_file, meta):
-    google_token_url = "https://" + "https://googleapis.com" + "/token"
+        google_token_url = "https://" + "oauth2" + ".googleapis.com" + "/token"
     creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
