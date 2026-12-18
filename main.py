@@ -15,7 +15,6 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 GEMINI_KEY = os.environ["GEMINI_API_KEY"]
-PIXABAY_KEY = os.environ["PIXABAY_API_KEY"]
 CLIENT_ID = os.environ["YOUTUBE_CLIENT_ID"]
 CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
 REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
@@ -47,14 +46,14 @@ def generate_script():
     topic = random.choice(HIGH_RPM_TOPICS)
     prompt = f"""
     You are scripting an engaging, high-retention 8-minute faceless YouTube tutorial for US business owners on: "{topic}".
-    Structure it into 6 clear chapters with curiosity hooks between chapters so viewers watch until the end:
-    1. HOOK (0:00-0:30): Promise the exact time/money saved and tease a bonus tip in Step 5.
+    Structure it into 5 clear chapters with curiosity hooks between chapters so viewers watch until the end:
+    1. HOOK (0:00-0:30): Promise the exact time/money saved and tease a bonus tip in Step 4.
     2. WHY THIS MATTERS NOW (0:30-1:30): Explain the problem and how AI solves it.
     3. STEP-BY-STEP SETUP (1:30-6:30): Walk through 4 detailed, practical steps in simple spoken English.
     4. COMMON MISTAKES & PRO TIP (6:30-7:30): Share the bonus tip teased in the intro.
     5. AFFILIATE & SUBSCRIBE CTA (7:30-8:00): Tell viewers to grab the setup links pinned in the description below and subscribe for weekly tutorials.
 
-    Target ~1,200 words so the video runs 8+ minutes (unlocking mid-roll ads).
+    Target ~1,200 words so the video runs 8+ minutes.
     Return ONLY valid JSON with keys:
     - "title": SEO title under 68 chars with tool name in first 40 chars
     - "thumb_text": 3 to 4 bold uppercase words for the thumbnail
@@ -88,10 +87,9 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.s
                 submaker.feed(chunk)
     with open(srt_file, "w", encoding="utf-8") as f:
         f.write(submaker.get_srt())
-
 def generate_animated_scenes(scene_prompts):
     client = genai.Client(api_key=GEMINI_KEY)
-    animated_clips = list(sorted(glob.glob("my_clips/*.mp4")))
+    animated_clips = list(sorted(glob.glob("my_clips/*.mp4") + glob.glob("*.mp4")))
 
     for idx, p in enumerate(scene_prompts[:12]):
         img_path = f"scene_{idx}.jpg"
@@ -109,7 +107,7 @@ def generate_animated_scenes(scene_prompts):
                 saved = True
         except Exception as e:
             print(f"Imagen fallback for scene {idx}: {e}")
-            poll_url = f"https://pollinations.ai{requests.utils.quote(p + ' futuristic AI dashboard dark blue cyan lighting 4k no text')}?width=1280&height=720&nologo=true"
+            poll_url = "https://" + "image.pollinations.ai" + "/prompt/" + requests.utils.quote(p + " futuristic AI dashboard dark blue cyan lighting 4k no text") + "?width=1280&height=720&nologo=true"
             r = requests.get(poll_url, timeout=45)
             if r.status_code == 200:
                 with open(img_path, "wb") as f:
@@ -163,11 +161,12 @@ def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_
     subtitle_style = "FontName=DejaVu Sans,FontSize=21,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=2,MarginV=35"
     vf_filter = f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30,subtitles={srt_file}:force_style='{subtitle_style}'"
 
-    music_files = sorted(glob.glob("music/*.mp3"))
-    if music_files:
+    music_files = sorted(glob.glob("music/*.mp3") + glob.glob("*.mp3"))
+    bg_tracks = [m for m in music_files if m != audio_file]
+    if bg_tracks:
         subprocess.run([
             "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
-            "-i", audio_file, "-stream_loop", "-1", "-i", music_files[0],
+            "-i", audio_file, "-stream_loop", "-1", "-i", bg_tracks[0],
             "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.12[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-c:v", "libx264", "-preset", "fast", "-crf", "23",
@@ -214,3 +213,12 @@ def upload_to_youtube(video_file, thumb_file, meta):
         youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
         print("Custom thumbnail uploaded!")
     except Exception as e:
+        print("Thumbnail skipped (verify phone number in YouTube Studio first):", e)
+
+if __name__ == "__main__":
+    meta = generate_script()
+    asyncio.run(make_voiceover_and_subs(meta["narration"]))
+    clips = generate_animated_scenes(meta.get("scene_prompts", ["AI workflow automation dashboard"] * 10))
+    create_thumbnail(meta.get("thumb_text", "AI AGENT SETUP"))
+    build_video(clips)
+    upload_to_youtube("final_video.mp4", "thumb.jpg", meta)
