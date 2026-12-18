@@ -34,7 +34,7 @@ def generate_script():
     Return ONLY valid JSON with keys: "title", "description", "tags" (list of 8 strings), "search_query" (2-word tech visual keyword like "artificial intelligence" or "computer coding"), and "narration" (plain spoken text only, no stage directions or asterisks).
     """
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+                model="gemini-3.5-flash-lite",
         contents=prompt,
         config={"response_mime_type": "application/json"}
     )
