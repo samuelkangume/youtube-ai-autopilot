@@ -16,7 +16,8 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install google-genai edge-tts requests google-api-python-client google-auth-oauthlib
+          pip install google-genai edge-tts requests pillow google-api-python-client google-auth-oauthlib
+
       - name: Generate and Upload Video
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
