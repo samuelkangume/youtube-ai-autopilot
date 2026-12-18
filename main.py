@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import asyncio
 import random
 import subprocess
@@ -32,12 +33,19 @@ def generate_script():
     Target US business owners and tech enthusiasts. Keep sentences punchy, clear, and engaging.
     Return ONLY valid JSON with keys: "title", "description", "tags" (list of 8 strings), "search_query" (2-word tech visual keyword like "artificial intelligence" or "computer coding"), and "narration" (plain spoken text only, no stage directions or asterisks).
     """
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config={"response_mime_type": "application/json"}
-    )
-    return json.loads(response.text)
+    for attempt in range(6):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config={"response_mime_type": "application/json"}
+            )
+            return json.loads(response.text)
+        except Exception as e:
+            if attempt == 5:
+                raise
+            print(f"Server busy, retrying in 20s... ({e})")
+            time.sleep(20)
 
 async def make_voiceover(text, output_file="voice.mp3"):
     communicate = edge_tts.Communicate(text, "en-US-AndrewNeural")
