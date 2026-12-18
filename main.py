@@ -16,7 +16,6 @@ CLIENT_ID = os.environ["YOUTUBE_CLIENT_ID"]
 CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
 REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
 
-
 TOPICS = [
     "How Small Businesses Replace Expensive Software With Free AI Agents",
     "Top 5 Free AI Workflow Automation Tools Saving 10 Hours a Week",
@@ -34,7 +33,7 @@ def generate_script():
     Return ONLY valid JSON with keys: "title", "description", "tags" (list of 8 strings), "search_query" (2-word tech visual keyword like "artificial intelligence" or "computer coding"), and "narration" (plain spoken text only, no stage directions or asterisks).
     """
     response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
+        model="gemini-3.5-flash-lite",
         contents=prompt,
         config={"response_mime_type": "application/json"}
     )
@@ -44,7 +43,14 @@ async def make_voiceover(text, output_file="voice.mp3"):
     communicate = edge_tts.Communicate(text, "en-US-AndrewNeural")
     await communicate.save(output_file)
 
-files
+def download_clips(query, count=5):
+    pixabay_endpoint = "https://" + "pixabay.com" + "/api/videos/"
+    params = {"key": PIXABAY_KEY, "q": query, "per_page": count, "safesearch": "true"}
+    data = requests.get(pixabay_endpoint, params=params, timeout=30).json()
+    hits = data.get("hits", [])
+    if not hits:
+        params["q"] = "technology"
+        hits = requests.get(pixabay_endpoint, params=params, timeout=30).json().get("hits", [])
 
     files = []
     for idx, hit in enumerate(hits[:count]):
@@ -60,7 +66,7 @@ def build_video(clip_files, audio_file="voice.mp3", output_file="final_video.mp4
         for _ in range(6):
             for c in clip_files:
                 f.write(f"file '{c}'\n")
-    
+
     subprocess.run([
         "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
         "-i", audio_file, "-c:v", "libx264", "-preset", "fast", "-crf", "23",
@@ -69,11 +75,11 @@ def build_video(clip_files, audio_file="voice.mp3", output_file="final_video.mp4
     ], check=True)
 
 def upload_to_youtube(video_file, meta):
+    google_token_url = "https://" + "https://googleapis.com" + "/token"
     creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
- token_uri="https://googleapis.com",
-
+        token_uri=google_token_url,
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
