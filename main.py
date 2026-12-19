@@ -158,8 +158,11 @@ def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_
             for c in clip_files:
                 f.write(f"file '{c}'\n")
 
-    subtitle_style = "FontName=DejaVu Sans,FontSize=21,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Alignment=2,MarginV=35"
-    vf_filter = f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30,subtitles={srt_file}:force_style='{subtitle_style}'"
+    has_subs = os.path.exists(srt_file) and os.path.getsize(srt_file) > 10
+    if has_subs:
+        vf_filter = f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30,subtitles={srt_file}:force_style=FontSize=22\\,PrimaryColour=&H0000FFFF\\,Outline=2\\,MarginV=35"
+    else:
+        vf_filter = "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30"
 
     music_files = sorted(glob.glob("music/*.mp3") + glob.glob("*.mp3"))
     bg_tracks = [m for m in music_files if m != audio_file]
