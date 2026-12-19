@@ -9,26 +9,67 @@ import requests
 import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 from google import genai
-from google.genai import types
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 GEMINI_KEY = os.environ["GEMINI_API_KEY"]
+PIXABAY_KEY = os.environ["PIXABAY_API_KEY"]
 CLIENT_ID = os.environ["YOUTUBE_CLIENT_ID"]
 CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
 REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
 
 HIGH_RPM_TOPICS = [
-    "How to Automate Your Entire Business Workflow With Make and AI Agents (Complete Guide)",
+    "How to Automate Your Entire Business Workflow With Make and AI Agents",
     "Hermes Agent on Telegram: Set It Up in 10 Minutes (Full Walkthrough)",
-    "Top 7 Free AI Automation Tools Replacing $1,000/Month Software",
+    "Top 5 Free AI Automation Tools Replacing $1,000/Month Software",
     "How to Host AI Agents 24/7 on a Cheap Cloud VPS (Step-by-Step)",
     "9 AI Agent Skills & Plugins Saving Solo Founders 15 Hours Every Week",
     "Build an AI Voice Receptionist That Books Clients Automatically",
     "How to Find Viral High-RPM YouTube Niches Using AI & vidIQ",
     "AI Workflow Automation vs Hiring a Virtual Assistant: Full Cost Breakdown"
 ]
+
+def call_gemini_with_retry(prompt, as_json=False):
+    client = genai.Client(api_key=GEMINI_KEY)
+    config = {"response_mime_type": "application/json"} if as_json else {}
+    for attempt in range(6):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=config
+            )
+            return response.text
+        except Exception as e:
+            if attempt == 5:
+                raise
+            print(f"Server busy, retrying in 20s... ({e})")
+            time.sleep(20)
+
+def generate_script():
+    topic = random.choice(HIGH_RPM_TOPICS)
+    meta_prompt = f"""
+    Create YouTube metadata for a high-RPM tutorial on: "{topic}".
+    Return ONLY valid JSON with keys:
+    - "title": catchy SEO title under 68 chars with the main tool name in the first 40 chars
+    - "thumb_text": 3 to 4 bold uppercase words for the thumbnail
+    - "description": concise 3-sentence summary with timestamps (0:00 Intro, 0:45 Step-by-Step Setup, 4:30 Pro Tips & Links)
+    - "tags": list of 10 high-RPM tags
+    - "search_queries": list of 3 distinct 2-word tech search terms (e.g., ["artificial intelligence", "computer coding", "data center"])
+    """
+    meta = json.loads(call_gemini_with_retry(meta_prompt, as_json=True))
+
+    script_prompt = f"""
+    Write a complete, well-paced 5-minute spoken YouTube tutorial script (~750 words) titled: "{meta['title']}".
+    Rules:
+    - Start with a sharp 2-sentence hook promising the exact result.
+    - Explain 4 clear, practical steps in simple spoken English. Complete every single step fully.
+    - End with a proper, complete conclusion summarizing the benefit, followed by 2 sentences reminding viewers to check the setup links pinned in the description below and subscribe for weekly AI automation guides.
+    - Output ONLY plain spoken narration text (no titles, no markdown, no stage directions, no asterisks).
+    """
+    meta["narration"] = call_gemini_with_retry(script_prompt, as_json=False).strip()
+    return meta
 
 def load_affiliate_links():
     if os.path.exists("links.json"):
@@ -40,43 +81,7 @@ def load_affiliate_links():
         lines.append("\nDisclosure: Some links above are affiliate links; I may earn a commission at no extra cost to you.")
         return "\n".join(lines)
     return ""
-
-def generate_script():
-    client = genai.Client(api_key=GEMINI_KEY)
-    topic = random.choice(HIGH_RPM_TOPICS)
-    prompt = f"""
-    You are scripting an engaging, high-retention 8-minute faceless YouTube tutorial for US business owners on: "{topic}".
-    Structure it into 5 clear chapters with curiosity hooks between chapters so viewers watch until the end:
-    1. HOOK (0:00-0:30): Promise the exact time/money saved and tease a bonus tip in Step 4.
-    2. WHY THIS MATTERS NOW (0:30-1:30): Explain the problem and how AI solves it.
-    3. STEP-BY-STEP SETUP (1:30-6:30): Walk through 4 detailed, practical steps in simple spoken English.
-    4. COMMON MISTAKES & PRO TIP (6:30-7:30): Share the bonus tip teased in the intro.
-    5. AFFILIATE & SUBSCRIBE CTA (7:30-8:00): Tell viewers to grab the setup links pinned in the description below and subscribe for weekly tutorials.
-
-    Target ~1,200 words so the video runs 8+ minutes.
-    Return ONLY valid JSON with keys:
-    - "title": SEO title under 68 chars with tool name in first 40 chars
-    - "thumb_text": 3 to 4 bold uppercase words for the thumbnail
-    - "description": detailed summary with timestamps
-    - "tags": list of 10 high-RPM tags
-    - "scene_prompts": list of 12 vivid, futuristic 3D/UI tech image descriptions matching each part of the script (no text inside images)
-    - "narration": plain spoken script ONLY (no markdown, no brackets, no asterisks)
-    """
-    for attempt in range(6):
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-                config={"response_mime_type": "application/json"}
-            )
-            return json.loads(response.text)
-        except Exception as e:
-            if attempt == 5:
-                raise
-            print(f"Server busy, retrying in 20s... ({e})")
-            time.sleep(20)
-
-async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.srt"):
+    async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.srt"):
     communicate = edge_tts.Communicate(text, "en-US-AndrewNeural")
     submaker = edge_tts.SubMaker()
     with open(audio_file, "wb") as f:
@@ -87,52 +92,29 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.s
                 submaker.feed(chunk)
     with open(srt_file, "w", encoding="utf-8") as f:
         f.write(submaker.get_srt())
-def generate_animated_scenes(scene_prompts):
-    client = genai.Client(api_key=GEMINI_KEY)
-    animated_clips = list(sorted(glob.glob("my_clips/*.mp4") + glob.glob("*.mp4")))
 
-    for idx, p in enumerate(scene_prompts[:12]):
-        img_path = f"scene_{idx}.jpg"
-        vid_path = f"anim_{idx}.mp4"
-        saved = False
+def gather_visuals(search_queries):
+    local_clips = sorted(glob.glob("my_clips/*.mp4") + glob.glob("*.mp4"))
+    pixabay_endpoint = "https://" + "pixabay.com" + "/api/videos/"
+    downloaded = []
 
+    for q_idx, query in enumerate(search_queries[:3]):
+        params = {"key": PIXABAY_KEY, "q": query, "per_page": 6, "safesearch": "true"}
         try:
-            res = client.models.generate_images(
-                model="imagen-3.0-generate-002",
-                prompt=f"Futuristic clean tech dashboard and AI workflow visualization, {p}, cinematic dark blue and cyan lighting, 4k digital art, no text",
-                config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="16:9")
-            )
-            for gen_img in res.generated_images:
-                gen_img.image.save(img_path)
-                saved = True
+            hits = requests.get(pixabay_endpoint, params=params, timeout=30).json().get("hits", [])
+            for idx, hit in enumerate(hits[:5]):
+                video_url = hit["videos"]["medium"]["url"]
+                fname = f"clip_{q_idx}_{idx}.mp4"
+                with open(fname, "wb") as f:
+                    f.write(requests.get(video_url, timeout=60).content)
+                downloaded.append(fname)
         except Exception as e:
-            print(f"Imagen fallback for scene {idx}: {e}")
-            poll_url = "https://" + "image.pollinations.ai" + "/prompt/" + requests.utils.quote(p + " futuristic AI dashboard dark blue cyan lighting 4k no text") + "?width=1280&height=720&nologo=true"
-            r = requests.get(poll_url, timeout=45)
-            if r.status_code == 200:
-                with open(img_path, "wb") as f:
-                    f.write(r.content)
-                saved = True
+            print(f"Pixabay query '{query}' warning: {e}")
 
-        if saved and os.path.exists(img_path):
-            subprocess.run([
-                "ffmpeg", "-y", "-loop", "1", "-i", img_path,
-                "-vf", "scale=1600:900,zoompan=z='min(zoom+0.0008,1.18)':d=300:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720,fps=30",
-                "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", vid_path
-            ], check=True)
-            animated_clips.append(vid_path)
-
-    return animated_clips
+    return local_clips + downloaded
 
 def create_thumbnail(thumb_text, output_img="thumb.jpg"):
-    bg_path = "scene_0.jpg" if os.path.exists("scene_0.jpg") else None
-    if bg_path:
-        img = Image.open(bg_path).convert("RGB").resize((1280, 720))
-        overlay = Image.new("RGBA", (1280, 720), (8, 12, 24, 155))
-        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
-    else:
-        img = Image.new("RGB", (1280, 720), color=(10, 15, 30))
-
+    img = Image.new("RGB", (1280, 720), color=(10, 16, 34))
     draw = ImageDraw.Draw(img)
     draw.rectangle([25, 25, 1255, 695], outline=(0, 230, 255), width=10)
     draw.rectangle([60, 560, 520, 635], fill=(255, 45, 85))
@@ -154,9 +136,19 @@ def create_thumbnail(thumb_text, output_img="thumb.jpg"):
 
 def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_file="final_video.mp4"):
     with open("clips.txt", "w", encoding="utf-8") as f:
-        for _ in range(5):
-            for c in clip_files:
+        for _ in range(6):
+            pool = list(clip_files)
+            random.shuffle(pool)
+            for c in pool:
                 f.write(f"file '{c}'\n")
+                f.write("outpoint 6\n")
+
+    # Generate subtle futuristic ambient synth background track automatically
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "lavfi",
+        "-i", "aevalsrc=0.03*sin(2*PI*110*t)+0.02*sin(2*PI*165*t)+0.015*sin(2*PI*220*t):d=600",
+        "-af", "lowpass=f=400", "ambient_bg.mp3"
+    ], check=True)
 
     has_subs = os.path.exists(srt_file) and os.path.getsize(srt_file) > 10
     if has_subs:
@@ -164,23 +156,14 @@ def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_
     else:
         vf_filter = "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30"
 
-    music_files = sorted(glob.glob("music/*.mp3") + glob.glob("*.mp3"))
-    bg_tracks = [m for m in music_files if m != audio_file]
-    if bg_tracks:
-        subprocess.run([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
-            "-i", audio_file, "-stream_loop", "-1", "-i", bg_tracks[0],
-            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.12[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
-            "-map", "0:v", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
-            "-vf", vf_filter, "-c:a", "aac", "-b:a", "192k", "-shortest", output_file
-        ], check=True)
-    else:
-        subprocess.run([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
-            "-i", audio_file, "-c:v", "libx264", "-preset", "fast", "-crf", "23",
-            "-vf", vf_filter, "-c:a", "aac", "-b:a", "192k", "-shortest", output_file
-        ], check=True)
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+        "-i", audio_file, "-i", "ambient_bg.mp3",
+        "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.25[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+        "-map", "0:v", "-map", "[aout]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+        "-vf", vf_filter, "-c:a", "aac", "-b:a", "192k", "-shortest", output_file
+    ], check=True)
 
 def upload_to_youtube(video_file, thumb_file, meta):
     google_token_url = "https://" + "oauth2" + ".googleapis.com" + "/token"
@@ -216,12 +199,13 @@ def upload_to_youtube(video_file, thumb_file, meta):
         youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
         print("Custom thumbnail uploaded!")
     except Exception as e:
-        print("Thumbnail skipped (verify phone number in YouTube Studio first):", e)
+        print("Thumbnail note:", e)
 
 if __name__ == "__main__":
     meta = generate_script()
     asyncio.run(make_voiceover_and_subs(meta["narration"]))
-    clips = generate_animated_scenes(meta.get("scene_prompts", ["AI workflow automation dashboard"] * 10))
+    clips = gather_visuals(meta.get("search_queries", ["artificial intelligence", "computer coding", "technology"]))
     create_thumbnail(meta.get("thumb_text", "AI AGENT SETUP"))
     build_video(clips)
     upload_to_youtube("final_video.mp4", "thumb.jpg", meta)
+
