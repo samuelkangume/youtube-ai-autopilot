@@ -77,11 +77,13 @@ def load_affiliate_links():
             links = json.load(f)
         lines = ["🔥 Tools, VPS & Automation Links Mentioned:"]
         for name, url in links.items():
-            lines.append(f"👉 {name}: {url}")
+                    lines.append(f"👉 {name}: {url}")
         lines.append("\nDisclosure: Some links above are affiliate links; I may earn a commission at no extra cost to you.")
         return "\n".join(lines)
     return ""
-    async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.srt"):
+
+
+async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.srt"):
     communicate = edge_tts.Communicate(text, "en-US-AndrewNeural")
     submaker = edge_tts.SubMaker()
     with open(audio_file, "wb") as f:
@@ -92,6 +94,7 @@ def load_affiliate_links():
                 submaker.feed(chunk)
     with open(srt_file, "w", encoding="utf-8") as f:
         f.write(submaker.get_srt())
+
 
 def gather_visuals(search_queries):
     local_clips = sorted(glob.glob("my_clips/*.mp4") + glob.glob("*.mp4"))
