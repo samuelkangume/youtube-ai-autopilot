@@ -1,3 +1,17 @@
+name: 10-Channel AI Autopilot
+
+on:
+  schedule:
+    - cron: '0 14 * * *' # Runs daily at 2:00 PM UTC (5:00 PM EAT)
+  workflow_dispatch:
+
+jobs:
+  publish-channels:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
         channel:
           - { name: "ai_automation", secret_key: "YT_REFRESH_1" }
           - { name: "personal_finance", secret_key: "YT_REFRESH_2" }
@@ -9,3 +23,27 @@
           - { name: "what_if_stories", secret_key: "YT_REFRESH_8" }
           - { name: "weird_history", secret_key: "YT_REFRESH_9" }
           - { name: "gaming_lore", secret_key: "YT_REFRESH_10" }
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system & Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install google-genai edge-tts gTTS pillow requests google-auth google-auth-oauthlib google-api-python-client
+
+      - name: Generate and Upload Video & Short
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets[matrix.channel.secret_key] }}
+          CHANNEL_NICHE: ${{ matrix.channel.name }}
+        run: python main.py
