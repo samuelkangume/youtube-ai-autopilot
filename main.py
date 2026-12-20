@@ -1,3 +1,4 @@
+python
 import os
 import glob
 import json
@@ -7,7 +8,7 @@ import random
 import subprocess
 import requests
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -52,19 +53,22 @@ def generate_script():
     meta_prompt = f"""
     Create YouTube metadata for a high-RPM tutorial on: "{topic}".
     Return ONLY valid JSON with keys:
-    - "title": catchy SEO title under 68 chars with the main tool name in the first 40 chars
-    - "thumb_text": 3 to 4 bold uppercase words for the thumbnail
+    - "title": catchy SEO title under 65 chars with the main tool name in the first 40 chars
+    - "short_title": punchy 45-char vertical Short title ending with #Shorts
+    - "thumb_text": 3 bold uppercase words for the thumbnail
+    - "thumb_query": 2-word tech background photo search term (e.g., "cyberpunk server" or "artificial intelligence")
     - "description": concise 3-sentence summary with timestamps (0:00 Intro, 0:45 Step-by-Step Setup, 4:30 Pro Tips & Links)
     - "tags": list of 10 high-RPM tags
-    - "search_queries": list of 3 distinct 2-word tech search terms (e.g., ["artificial intelligence", "computer coding", "data center"])
+    - "search_queries": list of 10 distinct 2-word visual search terms matching each step of a tutorial on this topic
     """
     meta = json.loads(call_gemini_with_retry(meta_prompt, as_json=True))
 
     script_prompt = f"""
     Write a complete, well-paced 5-minute spoken YouTube tutorial script (~750 words) titled: "{meta['title']}".
     Rules:
-    - Start with a sharp 2-sentence hook promising the exact result.
+    - Start with a sharp 2-sentence hook promising the exact result within the first 15 seconds.
     - Explain 4 clear, practical steps in simple spoken English. Complete every single step fully.
+    - Separate each step into its own paragraph.
     - End with a proper, complete conclusion summarizing the benefit, followed by 2 sentences reminding viewers to check the setup links pinned in the description below and subscribe for weekly AI automation guides.
     - Output ONLY plain spoken narration text (no titles, no markdown, no stage directions, no asterisks).
     """
@@ -77,66 +81,10 @@ def load_affiliate_links():
             links = json.load(f)
         lines = ["🔥 Tools, VPS & Automation Links Mentioned:"]
         for name, url in links.items():
-                    lines.append(f"👉 {name}: {url}")
+            lines.append(f"👉 {name}: {url}")
         lines.append("\nDisclosure: Some links above are affiliate links; I may earn a commission at no extra cost to you.")
         return "\n".join(lines)
     return ""
-
-
-async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.srt"):
-    communicate = edge_tts.Communicate(text, "en-US-AndrewNeural")
-    submaker = edge_tts.SubMaker()
-    with open(audio_file, "wb") as f:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                submaker.feed(chunk)
-    with open(srt_file, "w", encoding="utf-8") as f:
-        f.write(submaker.get_srt())
-
-
-def gather_visuals(search_queries):
-    local_clips = sorted(glob.glob("my_clips/*.mp4") + glob.glob("*.mp4"))
-    pixabay_endpoint = "https://" + "pixabay.com" + "/api/videos/"
-    downloaded = []
-
-    for q_idx, query in enumerate(search_queries[:3]):
-        params = {"key": PIXABAY_KEY, "q": query, "per_page": 6, "safesearch": "true"}
-        try:
-            hits = requests.get(pixabay_endpoint, params=params, timeout=30).json().get("hits", [])
-            for idx, hit in enumerate(hits[:5]):
-                video_url = hit["videos"]["medium"]["url"]
-                fname = f"clip_{q_idx}_{idx}.mp4"
-                with open(fname, "wb") as f:
-                    f.write(requests.get(video_url, timeout=60).content)
-                downloaded.append(fname)
-        except Exception as e:
-            print(f"Pixabay query '{query}' warning: {e}")
-
-    return local_clips + downloaded
-
-def create_thumbnail(thumb_text, output_img="thumb.jpg"):
-    img = Image.new("RGB", (1280, 720), color=(10, 16, 34))
-    draw = ImageDraw.Draw(img)
-    draw.rectangle([25, 25, 1255, 695], outline=(0, 230, 255), width=10)
-    draw.rectangle([60, 560, 520, 635], fill=(255, 45, 85))
-    try:
-        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 105)
-        font_badge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 38)
-    except Exception:
-        font_big = ImageFont.load_default()
-        font_badge = ImageFont.load_default()
-
-    draw.text((85, 576), "FULL AI TUTORIAL", fill=(255, 255, 255), font=font_badge)
-    words = thumb_text.upper().split()
-    lines = [" ".join(words[:2]), " ".join(words[2:4])] if len(words) > 2 else [" ".join(words)]
-    y = 160
-    for line in lines:
-        draw.text((85, y), line, fill=(255, 230, 0), font=font_big)
-        y += 140
-    img.save(output_img, quality=95)
-
 def get_audio_duration(audio_file):
     result = subprocess.run(
         [
@@ -147,34 +95,157 @@ def get_audio_duration(audio_file):
     )
     return float(result.stdout.strip())
 
+def format_srt_time(seconds):
+    hrs = int(seconds // 3600)
+    mins = int((seconds % 3600) // 60)
+    secs = int(seconds % 60)
+    millis = int((seconds - int(seconds)) * 1000)
+    return f"{hrs:02d}:{mins:02d}:{secs:02d},{millis:03d}"
 
-def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_file="final_video.mp4"):
+async def synth_chunk_edge(text_chunk, out_mp3):
+    voices = ["en-US-AndrewNeural", "en-US-BrianNeural", "en-US-GuyNeural", "en-US-ChristopherNeural"]
+    for attempt in range(6):
+        voice = voices[attempt % len(voices)]
+        try:
+            communicate = edge_tts.Communicate(text_chunk, voice)
+            await communicate.save(out_mp3)
+            if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 500:
+                return True
+        except Exception as e:
+            print(f"Edge-TTS chunk retry {attempt+1} ({voice}): {e}")
+            await asyncio.sleep(3 + attempt * 2)
+    return False
+
+async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.srt"):
+    paragraphs = [p.strip() for p in text.split("\n") if p.strip()]
+    chunk_files = []
+    srt_entries = []
+    current_time = 0.0
+
+    for idx, para in enumerate(paragraphs):
+        chunk_mp3 = f"voice_part_{idx}.mp3"
+        success = await synth_chunk_edge(para, chunk_mp3)
+        if not success:
+            print(f"Falling back to gTTS for chunk {idx}...")
+            from gtts import gTTS
+            tts = gTTS(text=para, lang="en", slow=False)
+            tts.save(chunk_mp3)
+
+        dur = get_audio_duration(chunk_mp3)
+        sentences = [s.strip() for s in para.replace("?", ".").replace("!", ".").split(".") if s.strip()]
+        if sentences:
+            sec_per_sent = dur / len(sentences)
+            for s_idx, sent in enumerate(sentences):
+                start_t = current_time + s_idx * sec_per_sent
+                end_t = start_t + sec_per_sent
+                srt_entries.append(
+                    f"{len(srt_entries)+1}\n{format_srt_time(start_t)} --> {format_srt_time(end_t)}\n{sent}\n"
+                )
+        current_time += dur
+        chunk_files.append(chunk_mp3)
+        await asyncio.sleep(1.2)
+
+    with open("voice_list.txt", "w", encoding="utf-8") as f:
+        for cf in chunk_files:
+            f.write(f"file '{cf}'\n")
+
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "voice_list.txt",
+        "-c:a", "libmp3lame", "-q:a", "2", audio_file
+    ], check=True)
+
+    with open(srt_file, "w", encoding="utf-8") as f:
+        f.write("\n".join(srt_entries))
+
+def gather_visuals(search_queries):
+    local_clips = sorted(glob.glob("my_clips/*.mp4"))
+    pixabay_endpoint = "https://" + "pixabay.com" + "/api/videos/"
+    downloaded = []
+
+    for q_idx, query in enumerate(search_queries[:10]):
+        params = {"key": PIXABAY_KEY, "q": query, "per_page": 3, "safesearch": "true"}
+        try:
+            hits = requests.get(pixabay_endpoint, params=params, timeout=30).json().get("hits", [])
+            for idx, hit in enumerate(hits[:2]):
+                video_url = hit["videos"]["medium"]["url"]
+                fname = f"clip_{q_idx}_{idx}.mp4"
+                with open(fname, "wb") as f:
+                    f.write(requests.get(video_url, timeout=60).content)
+                downloaded.append(fname)
+        except Exception as e:
+            print(f"Pixabay query '{query}' warning: {e}")
+
+    return local_clips + downloaded
+
+def create_thumbnail(thumb_text, thumb_query="artificial intelligence", output_img="thumb.jpg"):
+    img = None
+    try:
+        img_api = "https://" + "pixabay.com" + "/api/"
+        params = {"key": PIXABAY_KEY, "q": thumb_query, "image_type": "photo", "orientation": "horizontal", "per_page": 5}
+        hits = requests.get(img_api, params=params, timeout=20).json().get("hits", [])
+        if hits:
+            bg_url = random.choice(hits)["largeImageURL"]
+            with open("thumb_bg.jpg", "wb") as f:
+                f.write(requests.get(bg_url, timeout=20).content)
+            img = Image.open("thumb_bg.jpg").convert("RGB").resize((1280, 720))
+            img = ImageEnhance.Brightness(img).enhance(0.45)
+            img = ImageEnhance.Contrast(img).enhance(1.25)
+    except Exception as e:
+        print("Thumbnail photo fallback:", e)
+
+    if img is None:
+        img = Image.new("RGB", (1280, 720), color=(10, 16, 34))
+
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([25, 25, 1255, 695], outline=(0, 230, 255), width=12)
+    draw.rectangle([60, 560, 440, 635], fill=(255, 45, 85))
+
+    try:
+        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 115)
+        font_badge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 38)
+    except Exception:
+        font_big = ImageFont.load_default()
+        font_badge = ImageFont.load_default()
+
+    draw.text((85, 572), "2026 AI GUIDE", fill=(255, 255, 255), font=font_badge)
+    words = thumb_text.upper().split()
+    lines = [" ".join(words[:2]), " ".join(words[2:4])] if len(words) > 2 else [" ".join(words)]
+    y = 140
+    for idx, line in enumerate(lines):
+        fill_color = (255, 230, 0) if idx == 0 else (255, 255, 255)
+        for dx in (-5, 0, 5):
+            for dy in (-5, 0, 5):
+                draw.text((85 + dx, y + dy), line, fill=(0, 0, 0), font=font_big)
+        draw.text((85, y), line, fill=fill_color, font=font_big)
+        y += 145
+
+    img.save(output_img, quality=95)
+def build_videos(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
     voice_duration = get_audio_duration(audio_file)
 
-    # Pre-trim each clip to a clean 5-second 1280x720 30fps segment so concat never stretches
     trimmed_clips = []
     for i, c in enumerate(clip_files):
         trimmed_name = f"trim_{i}.mp4"
-        subprocess.run([
-            "ffmpeg", "-y", "-i", c, "-t", "5",
-            "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-an",
-            trimmed_name
-        ], check=True)
-        trimmed_clips.append(trimmed_name)
+        try:
+            subprocess.run([
+                "ffmpeg", "-y", "-i", c, "-t", "5",
+                "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-an",
+                trimmed_name
+            ], check=True)
+            trimmed_clips.append(trimmed_name)
+        except Exception as e:
+            print(f"Skipping bad clip {c}: {e}")
 
-    # Build enough 5-second clips to cover the exact voiceover length
     needed_clips = int(voice_duration // 5) + 2
     with open("clips.txt", "w", encoding="utf-8") as f:
         pool = []
         while len(pool) < needed_clips:
             batch = list(trimmed_clips)
-            random.shuffle(batch)
             pool.extend(batch)
         for c in pool[:needed_clips]:
             f.write(f"file '{c}'\n")
 
-    # Generate subtle futuristic ambient synth background track matching exact voice duration
     subprocess.run([
         "ffmpeg", "-y", "-f", "lavfi",
         "-i", f"aevalsrc=0.03*sin(2*PI*110*t)+0.02*sin(2*PI*165*t)+0.015*sin(2*PI*220*t):d={voice_duration + 1}",
@@ -184,13 +255,13 @@ def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_
     has_subs = os.path.exists(srt_file) and os.path.getsize(srt_file) > 10
     vf_args = [
         "-vf",
-        f"subtitles={srt_file}:force_style=FontSize=22\\,PrimaryColour=&H0000FFFF\\,Outline=2\\,MarginV=35"
+        f"subtitles={srt_file}:force_style=FontSize=24\\,PrimaryColour=&H0000FFFF\\,Outline=2\\,MarginV=35"
     ] if has_subs else []
 
     subprocess.run([
         "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
         "-i", audio_file, "-i", "ambient_bg.mp3",
-        "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.25[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+        "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
         "-map", "0:v", "-map", "[aout]",
         *vf_args,
         "-c:v", "libx264", "-preset", "fast", "-crf", "23",
@@ -199,8 +270,16 @@ def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_
         output_file
     ], check=True)
 
+    short_len = min(45.0, voice_duration)
+    subprocess.run([
+        "ffmpeg", "-y", "-i", output_file, "-t", str(short_len),
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+        "-c:a", "aac", "-b:a", "192k",
+        short_file
+    ], check=True)
 
-def upload_to_youtube(video_file, thumb_file, meta):
+def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
     google_token_url = "https://" + "oauth2" + ".googleapis.com" + "/token"
     creds = Credentials(
         token=None,
@@ -211,11 +290,17 @@ def upload_to_youtube(video_file, thumb_file, meta):
     )
     youtube = build("youtube", "v3", credentials=creds)
     affiliates = load_affiliate_links()
-    full_description = f"{meta['description']}\n\n{affiliates}\n\n🔔 Subscribe for weekly AI automation tutorials!\n#AIAutomation #MakeCom #AIAgents"
+
+    if is_short:
+        title = meta.get("short_title", meta["title"][:55] + " #Shorts")[:95]
+        full_description = f"Watch the full step-by-step tutorial on our channel!\n\n{affiliates}\n\n#Shorts #AIAutomation #AIAgents"
+    else:
+        title = meta["title"][:95]
+        full_description = f"{meta['description']}\n\n{affiliates}\n\n🔔 Subscribe for weekly AI automation tutorials!\n#AIAutomation #MakeCom #AIAgents"
 
     body = {
         "snippet": {
-            "title": meta["title"][:95],
+            "title": title,
             "description": full_description,
             "tags": meta["tags"],
             "categoryId": "28"
@@ -228,19 +313,20 @@ def upload_to_youtube(video_file, thumb_file, meta):
     media = MediaFileUpload(video_file, chunksize=-1, resumable=True)
     response = youtube.videos().insert(part="snippet,status", body=body, media_body=media).execute()
     video_id = response["id"]
-    print("Uploaded Public Video ID:", video_id)
+    print(f"Uploaded {'Short' if is_short else 'Main Video'} ID:", video_id)
 
-    try:
-        youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
-        print("Custom thumbnail uploaded!")
-    except Exception as e:
-        print("Thumbnail note:", e)
+    if not is_short and thumb_file and os.path.exists(thumb_file):
+        try:
+            youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
+            print("Custom thumbnail uploaded!")
+        except Exception as e:
+            print("Thumbnail note:", e)
 
 if __name__ == "__main__":
     meta = generate_script()
     asyncio.run(make_voiceover_and_subs(meta["narration"]))
     clips = gather_visuals(meta.get("search_queries", ["artificial intelligence", "computer coding", "technology"]))
-    create_thumbnail(meta.get("thumb_text", "AI AGENT SETUP"))
-    build_video(clips)
-    upload_to_youtube("final_video.mp4", "thumb.jpg", meta)
-
+    create_thumbnail(meta.get("thumb_text", "AI AGENT SETUP"), meta.get("thumb_query", "artificial intelligence"))
+    build_videos(clips)
+    upload_to_youtube("final_video.mp4", "thumb.jpg", meta, is_short=False)
+    upload_to_youtube("short_video.mp4", None, meta, is_short=True)
