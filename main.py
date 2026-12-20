@@ -137,36 +137,68 @@ def create_thumbnail(thumb_text, output_img="thumb.jpg"):
         y += 140
     img.save(output_img, quality=95)
 
-def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_file="final_video.mp4"):
-    with open("clips.txt", "w", encoding="utf-8") as f:
-        for _ in range(6):
-            pool = list(clip_files)
-            random.shuffle(pool)
-            for c in pool:
-                f.write(f"file '{c}'\n")
-                f.write("outpoint 6\n")
+def get_audio_duration(audio_file):
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", audio_file
+        ],
+        capture_output=True, text=True, check=True
+    )
+    return float(result.stdout.strip())
 
-    # Generate subtle futuristic ambient synth background track automatically
+
+def build_video(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_file="final_video.mp4"):
+    voice_duration = get_audio_duration(audio_file)
+
+    # Pre-trim each clip to a clean 5-second 1280x720 30fps segment so concat never stretches
+    trimmed_clips = []
+    for i, c in enumerate(clip_files):
+        trimmed_name = f"trim_{i}.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-i", c, "-t", "5",
+            "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-an",
+            trimmed_name
+        ], check=True)
+        trimmed_clips.append(trimmed_name)
+
+    # Build enough 5-second clips to cover the exact voiceover length
+    needed_clips = int(voice_duration // 5) + 2
+    with open("clips.txt", "w", encoding="utf-8") as f:
+        pool = []
+        while len(pool) < needed_clips:
+            batch = list(trimmed_clips)
+            random.shuffle(batch)
+            pool.extend(batch)
+        for c in pool[:needed_clips]:
+            f.write(f"file '{c}'\n")
+
+    # Generate subtle futuristic ambient synth background track matching exact voice duration
     subprocess.run([
         "ffmpeg", "-y", "-f", "lavfi",
-        "-i", "aevalsrc=0.03*sin(2*PI*110*t)+0.02*sin(2*PI*165*t)+0.015*sin(2*PI*220*t):d=600",
+        "-i", f"aevalsrc=0.03*sin(2*PI*110*t)+0.02*sin(2*PI*165*t)+0.015*sin(2*PI*220*t):d={voice_duration + 1}",
         "-af", "lowpass=f=400", "ambient_bg.mp3"
     ], check=True)
 
     has_subs = os.path.exists(srt_file) and os.path.getsize(srt_file) > 10
-    if has_subs:
-        vf_filter = f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30,subtitles={srt_file}:force_style=FontSize=22\\,PrimaryColour=&H0000FFFF\\,Outline=2\\,MarginV=35"
-    else:
-        vf_filter = "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30"
+    vf_args = [
+        "-vf",
+        f"subtitles={srt_file}:force_style=FontSize=22\\,PrimaryColour=&H0000FFFF\\,Outline=2\\,MarginV=35"
+    ] if has_subs else []
 
     subprocess.run([
         "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
         "-i", audio_file, "-i", "ambient_bg.mp3",
         "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.25[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
         "-map", "0:v", "-map", "[aout]",
+        *vf_args,
         "-c:v", "libx264", "-preset", "fast", "-crf", "23",
-        "-vf", vf_filter, "-c:a", "aac", "-b:a", "192k", "-shortest", output_file
+        "-c:a", "aac", "-b:a", "192k",
+        "-t", str(voice_duration),
+        output_file
     ], check=True)
+
 
 def upload_to_youtube(video_file, thumb_file, meta):
     google_token_url = "https://" + "oauth2" + ".googleapis.com" + "/token"
