@@ -18,17 +18,73 @@ PIXABAY_KEY = os.environ["PIXABAY_API_KEY"]
 CLIENT_ID = os.environ["YOUTUBE_CLIENT_ID"]
 CLIENT_SECRET = os.environ["YOUTUBE_CLIENT_SECRET"]
 REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
+CHANNEL_NICHE = os.environ.get("CHANNEL_NICHE", "ai_automation")
 
-HIGH_RPM_TOPICS = [
-    "How to Automate Your Entire Business Workflow With Make and AI Agents",
-    "Hermes Agent on Telegram: Set It Up in 10 Minutes (Full Walkthrough)",
-    "Top 5 Free AI Automation Tools Replacing $1,000/Month Software",
-    "How to Host AI Agents 24/7 on a Cheap Cloud VPS (Step-by-Step)",
-    "9 AI Agent Skills & Plugins Saving Solo Founders 15 Hours Every Week",
-    "Build an AI Voice Receptionist That Books Clients Automatically",
-    "How to Find Viral High-RPM YouTube Niches Using AI & vidIQ",
-    "AI Workflow Automation vs Hiring a Virtual Assistant: Full Cost Breakdown"
-]
+NICHE_TOPICS = {
+    # 1-7: High-RPM Finance, Business & Tech Niches
+    "ai_automation": [
+        "How to Automate Your Entire Business Workflow With Make and AI Agents",
+        "Top 5 Free AI Automation Tools Replacing $1,000/Month Software",
+        "Build an AI Voice Receptionist That Books Clients Automatically",
+        "AI Workflow Automation vs Hiring a Virtual Assistant: Full Cost Breakdown"
+    ],
+    "personal_finance": [
+        "The 50/30/20 Budget Rule Explained: How to Save Your First $10,000",
+        "7 Silent Money Habits Keeping Middle-Class Earners Broke",
+        "How to Build a 6-Month Emergency Fund Fast on an Average Salary",
+        "High-Yield Savings Accounts vs Money Market Funds: Where to Park Cash"
+    ],
+    "stock_investing": [
+        "Index Funds vs Individual Stocks: Which Builds Wealth Faster?",
+        "How Dividend Snowball Investing Works (Step-by-Step Math)",
+        "S&P 500 Dollar-Cost Averaging Explained for Complete Beginners",
+        "5 Financial Ratios Every Investor Must Check Before Buying a Stock"
+    ],
+    "credit_and_debt": [
+        "Debt Snowball vs Debt Avalanche: Fastest Way to Pay Off Debt",
+        "How Credit Utilization Impacts Your Credit Score (And How to Fix It)",
+        "5 Credit Card Mistakes Costing Beginners Thousands in Interest",
+        "How to Negotiate Lower Interest Rates With Lenders Step-by-Step"
+    ],
+    "saas_side_hustles": [
+        "How to Start a Faceless AI Automation Agency With Zero Upfront Cost",
+        "Top 5 Micro-SaaS Ideas Solo Founders Can Launch in 30 Days",
+        "How Affiliate Marketing Funnels Generate Passive Commissions 24/7",
+        "Selling Digital Templates & Notion Systems Online: Full Roadmap"
+    ],
+    "real_estate": [
+        "House Hacking Explained: How Beginners Live Free Using Rental Income",
+        "REITs vs Physical Rental Properties: Best Real Estate Investment?",
+        "5 Hidden Costs Every First-Time Rental Property Buyer Must Calculate",
+        "How Airbnb Arbitrage Works Without Owning Property"
+    ],
+    "cybersecurity": [
+        "7 Essential Steps to Protect Your Bank Accounts From Hackers",
+        "How Password Managers Work and Why Reusing Passwords Is Dangerous",
+        "VPNs Explained: What They Actually Hide and When You Need One",
+        "How to Spot AI Phishing Scams Before Clicking Malicious Links"
+    ],
+
+    # 8-10: High-Viral Storytelling & Cartoon Niches (From Your Screenshots)
+    "what_if_stories": [
+        "What If You Earned $1 Every Second From Age 0 to Age 100?",
+        "What If Everyone's Bank Balance Was Visible Above Their Head?",
+        "What If You Had to Spend $10 Million in 24 Hours or Lose Everything?",
+        "What If Sleep Was Optional and You Never Felt Tired Again?"
+    ],
+    "weird_history": [
+        "7 Strange Foods Soldiers Actually Ate in the Trenches",
+        "Weird Survival Rules Medieval Knights Had to Follow Every Day",
+        "5 Bizarre Ancient Inventions That Were Ahead of Their Time",
+        "What Daily Life Was Really Like Inside a Submarine Crew"
+    ],
+    "gaming_lore": [
+        "Living an Entire Life From Age 0 to 100 Inside a Survival Game World",
+        "What Happens When a Level 1 Character Refuses to Leave the Starter Village",
+        "Surviving 100 Days in a Frozen Wasteland: Full Story Breakdown",
+        "The Secret Backstory Behind Gaming's Most Famous Masked Soldiers"
+    ]
+}
 
 def call_gemini_with_retry(prompt, as_json=False):
     client = genai.Client(api_key=GEMINI_KEY)
@@ -48,7 +104,9 @@ def call_gemini_with_retry(prompt, as_json=False):
             time.sleep(20)
 
 def generate_script():
-    topic = random.choice(HIGH_RPM_TOPICS)
+    topics = NICHE_TOPICS.get(CHANNEL_NICHE, NICHE_TOPICS["ai_automation"])
+    topic = random.choice(topics)
+
     meta_prompt = f"""
     Create YouTube metadata for a high-RPM tutorial on: "{topic}".
     Return ONLY valid JSON with keys:
