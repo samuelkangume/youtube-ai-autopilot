@@ -1,0 +1,11 @@
+        channel:
+          - { name: "ai_automation", secret_key: "YT_REFRESH_1" }
+          - { name: "personal_finance", secret_key: "YT_REFRESH_2" }
+          - { name: "stock_investing", secret_key: "YT_REFRESH_3" }
+          - { name: "credit_and_debt", secret_key: "YT_REFRESH_4" }
+          - { name: "saas_side_hustles", secret_key: "YT_REFRESH_5" }
+          - { name: "real_estate", secret_key: "YT_REFRESH_6" }
+          - { name: "cybersecurity", secret_key: "YT_REFRESH_7" }
+          - { name: "what_if_stories", secret_key: "YT_REFRESH_8" }
+          - { name: "weird_history", secret_key: "YT_REFRESH_9" }
+          - { name: "gaming_lore", secret_key: "YT_REFRESH_10" }
