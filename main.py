@@ -214,7 +214,45 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", srt_file="subs.s
     with open(srt_file, "w", encoding="utf-8") as f:
         f.write("\n".join(srt_entries))
 
+CARTOON_NICHES = {"what_if_stories", "weird_history", "gaming_lore"}
+
+def generate_cartoon_clips(search_queries):
+    import urllib.parse
+    cartoon_clips = []
+    style_hint = "2d cartoon illustration, vibrant comic book art style, clean bold outlines, expressive characters, high contrast, YouTube thumbnail art, no text"
+
+    for idx, query in enumerate(search_queries[:8]):
+        prompt = urllib.parse.quote(f"{query}, {style_hint}")
+        seed = random.randint(1, 999999)
+        img_url = f"https://image.pollinations.ai/prompt/{prompt}?width=1280&height=720&seed={seed}&nologo=true"
+        img_file = f"cartoon_{idx}.jpg"
+        clip_file = f"cartoon_clip_{idx}.mp4"
+
+        try:
+            resp = requests.get(img_url, timeout=45)
+            if resp.status_code == 200 and len(resp.content) > 5000:
+                with open(img_file, "wb") as f:
+                    f.write(resp.content)
+                # Turn static 2D cartoon image into a smooth 5-second animated zoom clip
+                subprocess.run([
+                    "ffmpeg", "-y", "-loop", "1", "-i", img_file,
+                    "-vf", "scale=1600:900,zoompan=z='min(zoom+0.0015,1.15)':d=150:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=30",
+                    "-t", "5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    clip_file
+                ], check=True)
+                cartoon_clips.append(clip_file)
+        except Exception as e:
+            print(f"Cartoon scene {idx} warning: {e}")
+
+    return cartoon_clips
+
 def gather_visuals(search_queries):
+    if CHANNEL_NICHE in CARTOON_NICHES:
+        print(f"Generating 2D cartoon visuals for {CHANNEL_NICHE}...")
+        clips = generate_cartoon_clips(search_queries)
+        if clips:
+            return clips
+
     local_clips = sorted(glob.glob("my_clips/*.mp4"))
     pixabay_endpoint = "https://" + "pixabay.com" + "/api/videos/"
     downloaded = []
@@ -235,27 +273,45 @@ def gather_visuals(search_queries):
     return local_clips + downloaded
 
 def create_thumbnail(thumb_text, thumb_query="artificial intelligence", output_img="thumb.jpg"):
+    import urllib.parse
     img = None
-    try:
-        img_api = "https://" + "pixabay.com" + "/api/"
-        params = {"key": PIXABAY_KEY, "q": thumb_query, "image_type": "photo", "orientation": "horizontal", "per_page": 5}
-        hits = requests.get(img_api, params=params, timeout=20).json().get("hits", [])
-        if hits:
-            bg_url = random.choice(hits)["largeImageURL"]
-            with open("thumb_bg.jpg", "wb") as f:
-                f.write(requests.get(bg_url, timeout=20).content)
-            img = Image.open("thumb_bg.jpg").convert("RGB").resize((1280, 720))
-            img = ImageEnhance.Brightness(img).enhance(0.45)
-            img = ImageEnhance.Contrast(img).enhance(1.25)
-    except Exception as e:
-        print("Thumbnail photo fallback:", e)
+
+    if CHANNEL_NICHE in CARTOON_NICHES:
+        try:
+            prompt = urllib.parse.quote(f"{thumb_query}, 2d cartoon YouTube thumbnail, dramatic expression, bright vibrant colors, bold comic outlines, no text")
+            img_url = f"https://image.pollinations.ai/prompt/{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
+            resp = requests.get(img_url, timeout=45)
+            if resp.status_code == 200 and len(resp.content) > 5000:
+                with open("thumb_bg.jpg", "wb") as f:
+                    f.write(resp.content)
+                img = Image.open("thumb_bg.jpg").convert("RGB").resize((1280, 720))
+                img = ImageEnhance.Brightness(img).enhance(0.75)
+                img = ImageEnhance.Contrast(img).enhance(1.2)
+        except Exception as e:
+            print("Cartoon thumbnail fallback:", e)
+    else:
+        try:
+            img_api = "https://" + "pixabay.com" + "/api/"
+            params = {"key": PIXABAY_KEY, "q": thumb_query, "image_type": "photo", "orientation": "horizontal", "per_page": 5}
+            hits = requests.get(img_api, params=params, timeout=20).json().get("hits", [])
+            if hits:
+                bg_url = random.choice(hits)["largeImageURL"]
+                with open("thumb_bg.jpg", "wb") as f:
+                    f.write(requests.get(bg_url, timeout=20).content)
+                img = Image.open("thumb_bg.jpg").convert("RGB").resize((1280, 720))
+                img = ImageEnhance.Brightness(img).enhance(0.45)
+                img = ImageEnhance.Contrast(img).enhance(1.25)
+        except Exception as e:
+            print("Thumbnail photo fallback:", e)
 
     if img is None:
         img = Image.new("RGB", (1280, 720), color=(10, 16, 34))
 
     draw = ImageDraw.Draw(img)
+    badge_color = (255, 45, 85) if CHANNEL_NICHE not in CARTOON_NICHES else (255, 140, 0)
+    badge_text = "2026 GUIDE" if CHANNEL_NICHE not in CARTOON_NICHES else "FULL STORY"
     draw.rectangle([25, 25, 1255, 695], outline=(0, 230, 255), width=12)
-    draw.rectangle([60, 560, 440, 635], fill=(255, 45, 85))
+    draw.rectangle([60, 560, 420, 635], fill=badge_color)
 
     try:
         font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 115)
@@ -264,7 +320,7 @@ def create_thumbnail(thumb_text, thumb_query="artificial intelligence", output_i
         font_big = ImageFont.load_default()
         font_badge = ImageFont.load_default()
 
-    draw.text((85, 572), "2026 AI GUIDE", fill=(255, 255, 255), font=font_badge)
+    draw.text((85, 572), badge_text, fill=(255, 255, 255), font=font_badge)
     words = thumb_text.upper().split()
     lines = [" ".join(words[:2]), " ".join(words[2:4])] if len(words) > 2 else [" ".join(words)]
     y = 140
@@ -277,6 +333,7 @@ def create_thumbnail(thumb_text, thumb_query="artificial intelligence", output_i
         y += 145
 
     img.save(output_img, quality=95)
+
 def build_videos(clip_files, audio_file="voice.mp3", srt_file="subs.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
     voice_duration = get_audio_duration(audio_file)
 
