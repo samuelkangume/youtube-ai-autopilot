@@ -8,9 +8,10 @@ on:
 jobs:
   publish-channels:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 10
       matrix:
         channel:
           - { name: "ai_automation", secret_key: "YT_REFRESH_1" }
@@ -47,10 +48,3 @@ jobs:
           YOUTUBE_REFRESH_TOKEN: ${{ secrets[matrix.channel.secret_key] }}
           CHANNEL_NICHE: ${{ matrix.channel.name }}
         run: python main.py
-jobs:
-  publish-channels:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25          # Automatically kills any stuck channel after 25 mins
-    strategy:
-      fail-fast: false           # Keeps other channels running if one fails
-      max-parallel: 5            # Prevents overwhelming free APIs (Pollinations/Gemini)
