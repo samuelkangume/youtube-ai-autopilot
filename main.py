@@ -495,13 +495,14 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
             "-c:a", "aac", "-b:a", "192k", "-t", str(short_len), short_file
         ], check=True)
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
-    creds = Credentials(
+       creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
         token_uri="https://googleapis.com",
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
+ youtube
     youtube = build("youtube", "v3", credentials=creds)
     affiliates = load_affiliate_links()
 
