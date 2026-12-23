@@ -257,6 +257,7 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", long_srt="subs_l
         f.write("\n".join(long_entries))
     with open(short_srt, "w", encoding="utf-8") as f:
         f.write("\n".join(short_entries))
+                    
 def generate_ai_clips(search_queries, style_key):
     clips = []
     style_hint = STYLE_PROMPTS.get(style_key, STYLE_PROMPTS["cinematic"])
@@ -300,7 +301,7 @@ def gather_visuals(search_queries):
         if len(ai_clips) >= 6:
             return local_clips + ai_clips
 
-    pixabay_endpoint = "https://" + "pixabay.com" + "/api/videos/"
+    pixabay_endpoint = "https://pixabay.com"
     downloaded = []
     for q_idx, query in enumerate(search_queries[:14]):
         params = {"key": PIXABAY_KEY, "q": query, "per_page": 2, "safesearch": "true"}
@@ -358,7 +359,7 @@ def create_thumbnail(thumb_text, thumb_query="artificial intelligence", output_i
 
     if img is None:
         try:
-            img_api = "https://" + "pixabay.com" + "/api/"
+            img_api = "https://pixabay.com"
             params = {"key": PIXABAY_KEY, "q": thumb_query, "image_type": "photo", "orientation": "horizontal", "per_page": 5}
             hits = requests.get(img_api, params=params, timeout=20).json().get("hits", [])
             if hits:
@@ -418,6 +419,15 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
         except Exception as e:
             print(f"Skipping bad clip {c}: {e}")
 
+    if not trimmed_clips:
+        print("Warning: No clips downloaded, creating fallback background clip...")
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0c1226:s=1280x720:r=30",
+            "-t", "3.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "fallback_clip.mp4"
+        ], check=True)
+        trimmed_clips.append("fallback_clip.mp4")
+
     needed_clips = int(voice_duration // 3.5) + 3
     with open("clips.txt", "w", encoding="utf-8") as f:
         pool = []
@@ -440,7 +450,7 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
         "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
         "-map", "0:v", "-map", "[aout]",
         *long_vf,
-        "-c:v", "libx264", "-preset", "fast", "-crf", "22",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
         "-c:a", "aac", "-b:a", "192k",
         "-t", str(voice_duration),
         output_file
@@ -459,18 +469,17 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
         "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
         "-map", "0:v", "-map", "[aout]",
         "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{short_sub_filter}",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "22",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
         "-c:a", "aac", "-b:a", "192k",
         "-t", str(short_len),
         short_file
     ], check=True)
 
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
-    google_token_url = "https://" + "oauth2" + ".googleapis.com" + "/token"
     creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
-        token_uri=google_token_url,
+        token_uri="https://googleapis.com",
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
@@ -507,7 +516,7 @@ def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
             youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
             print("Custom thumbnail uploaded!")
         except Exception as e:
-            print("Thumbnail note:", e)
+            print("Thumbnail note (unverified channels skip custom thumbs cleanly):", e)
 
 if __name__ == "__main__":
     meta = generate_script()
