@@ -437,44 +437,63 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
         for c in pool[:needed_clips]:
             f.write(f"file '{c}'\n")
 
+    # 1. Render Main 16:9 Video (try burned subtitles first, fallback to clean video)
     has_long_subs = os.path.exists(long_srt) and os.path.getsize(long_srt) > 10
-    long_vf = [
-        "-vf",
-        f"subtitles={long_srt}:force_style='Fontname=DejaVuSans,FontSize=22,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,MarginV=35'"
-    ] if has_long_subs else []
+    long_rendered = False
+    if has_long_subs:
+        try:
+            subprocess.run([
+                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+                "-i", audio_file, "-i", bg_music,
+                "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+                "-map", "0:v", "-map", "[aout]",
+                "-vf", f"subtitles={long_srt}:force_style='FontSize=22,PrimaryColour=&H0000FFFF,Outline=2,MarginV=35'",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                "-c:a", "aac", "-b:a", "192k", "-t", str(voice_duration), output_file
+            ], check=True)
+            long_rendered = True
+        except Exception as e:
+            print("Long subtitles skipped (rendering clean video):", e)
 
-    subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
-        "-i", audio_file, "-i", bg_music,
-        "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
-        "-map", "0:v", "-map", "[aout]",
-        *long_vf,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-        "-c:a", "aac", "-b:a", "192k",
-        "-t", str(voice_duration),
-        output_file
-    ], check=True)
+    if not long_rendered:
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+            "-i", audio_file, "-i", bg_music,
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-map", "0:v", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+            "-c:a", "aac", "-b:a", "192k", "-t", str(voice_duration), output_file
+        ], check=True)
 
+    # 2. Render 9:16 Short (try burned subtitles first, fallback to clean Short)
     short_len = min(58.0, voice_duration)
     has_short_subs = os.path.exists(short_srt) and os.path.getsize(short_srt) > 10
-    short_sub_filter = (
-        f",subtitles={short_srt}:force_style='Fontname=DejaVuSans,FontSize=13,Bold=1,"
-        f"PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65'"
-    ) if has_short_subs else ""
+    short_rendered = False
+    if has_short_subs:
+        try:
+            subprocess.run([
+                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+                "-i", audio_file, "-i", bg_music,
+                "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+                "-map", "0:v", "-map", "[aout]",
+                "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,subtitles={short_srt}:force_style='FontSize=14,Bold=1,Outline=2,Alignment=2,MarginV=65'",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                "-c:a", "aac", "-b:a", "192k", "-t", str(short_len), short_file
+            ], check=True)
+            short_rendered = True
+        except Exception as e:
+            print("Short subtitles skipped (rendering clean Short):", e)
 
-    subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
-        "-i", audio_file, "-i", bg_music,
-        "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
-        "-map", "0:v", "-map", "[aout]",
-        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{short_sub_filter}",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-        "-c:a", "aac", "-b:a", "192k",
-        "-t", str(short_len),
-        short_file
-    ], check=True)
-
-
+    if not short_rendered:
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+            "-i", audio_file, "-i", bg_music,
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-map", "0:v", "-map", "[aout]",
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+            "-c:a", "aac", "-b:a", "192k", "-t", str(short_len), short_file
+        ], check=True)
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
     creds = Credentials(
         token=None,
