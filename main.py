@@ -420,7 +420,6 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
             print(f"Skipping bad clip {c}: {e}")
 
     if not trimmed_clips:
-        print("Warning: No clips downloaded, creating fallback background clip...")
         subprocess.run([
             "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0c1226:s=1280x720:r=30",
             "-t", "3.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
@@ -441,7 +440,7 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
     has_long_subs = os.path.exists(long_srt) and os.path.getsize(long_srt) > 10
     long_vf = [
         "-vf",
-        f"subtitles={long_srt}:force_style=Fontname=DejaVu Sans,FontSize=22,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,MarginV=35"
+        f"subtitles={long_srt}:force_style='Fontname=DejaVuSans,FontSize=22,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,MarginV=35'"
     ] if has_long_subs else []
 
     subprocess.run([
@@ -459,8 +458,8 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
     short_len = min(58.0, voice_duration)
     has_short_subs = os.path.exists(short_srt) and os.path.getsize(short_srt) > 10
     short_sub_filter = (
-        f",subtitles={short_srt}:force_style=Fontname=DejaVu Sans,FontSize=13,Bold=1,"
-        f"PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65"
+        f",subtitles={short_srt}:force_style='Fontname=DejaVuSans,FontSize=13,Bold=1,"
+        f"PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65'"
     ) if has_short_subs else ""
 
     subprocess.run([
@@ -474,6 +473,7 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
         "-t", str(short_len),
         short_file
     ], check=True)
+
 
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
     creds = Credentials(
