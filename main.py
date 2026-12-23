@@ -401,7 +401,7 @@ def create_thumbnail(thumb_text, thumb_query="artificial intelligence", output_i
         y += 145
 
     img.save(output_img, quality=95)
-                def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
+def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
     voice_duration = get_audio_duration(audio_file)
     bg_music = get_background_music(voice_duration)
 
