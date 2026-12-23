@@ -281,6 +281,8 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", long_srt="subs_l
         f.write("\n".join(long_entries))
     with open(short_srt, "w", encoding="utf-8") as f:
         f.write("\n".join(short_entries))
+        from concurrent.futures import ThreadPoolExecutor
+
 def build_quiz_card(item_img_path, uk_word, us_word, reveal=False, out_path="quiz_card.jpg"):
     card = Image.new("RGB", (1280, 720), (245, 240, 225))
     draw = ImageDraw.Draw(card)
@@ -312,7 +314,7 @@ def fetch_single_image(query, style_hint, out_file):
     prompt = urllib.parse.quote(f"{query}, {style_hint}")
     img_url = f"https://pollinations.ai{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
     try:
-        resp = requests.get(img_url, timeout=22)
+        resp = requests.get(img_url, timeout=12)
         if resp.status_code == 200 and len(resp.content) > 5000:
             with open(out_file, "wb") as f:
                 f.write(resp.content)
@@ -320,28 +322,38 @@ def fetch_single_image(query, style_hint, out_file):
     except Exception:
         pass
 
-    try:
-        params = {"key": PIXABAY_KEY, "q": query, "image_type": "photo", "orientation": "horizontal", "per_page": 5}
-        hits = requests.get("https://pixabay.com", params=params, timeout=15).json().get("hits", [])
-        if hits:
-            chosen = random.choice(hits)
-            with open(out_file, "wb") as f:
-                f.write(requests.get(chosen["largeImageURL"], timeout=20).content)
-            return True
-    except Exception:
-        pass
-
-    try:
-        params = {"key": PIXABAY_KEY, "q": "abstract background", "image_type": "photo", "orientation": "horizontal", "per_page": 10}
-        hits = requests.get("https://pixabay.com", params=params, timeout=15).json().get("hits", [])
-        if hits:
-            chosen = random.choice(hits)
-            with open(out_file, "wb") as f:
-                f.write(requests.get(chosen["largeImageURL"], timeout=20).content)
-            return True
-    except Exception:
-        pass
+    for q_term in (query, "technology business nature"):
+        try:
+            params = {"key": PIXABAY_KEY, "q": q_term, "image_type": "photo", "orientation": "horizontal", "per_page": 8}
+            hits = requests.get("https://pixabay.com", params=params, timeout=10).json().get("hits", [])
+            if hits:
+                chosen = random.choice(hits)
+                with open(out_file, "wb") as f:
+                    f.write(requests.get(chosen["largeImageURL"], timeout=12).content)
+                return True
+        except Exception:
+            pass
     return False
+
+def _download_and_encode_scene(args):
+    idx, q, style_hint = args
+    img_file = f"scene_img_{idx}.jpg"
+    clip_file = f"scene_clip_{idx}.mp4"
+    if fetch_single_image(q, style_hint, img_file):
+        # Fast animated pan/zoom via dynamic crop (10x faster than zoompan)
+        vf = (
+            "scale=1400:788,crop=1280:720:'(in_w-out_w)/2+((in_w-out_w)/2)*sin(t*0.8)':'(in_h-out_h)/2',fps=30"
+            if idx % 2 == 0 else
+            "scale=1400:788,crop=1280:720:'(in_w-out_w)/2':'(in_h-out_h)/2+((in_h-out_h)/2)*cos(t*0.8)',fps=30"
+        )
+        subprocess.run([
+            "ffmpeg", "-y", "-loop", "1", "-i", img_file,
+            "-vf", vf,
+            "-t", "3.5", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
+            clip_file
+        ], check=True)
+        return idx, clip_file
+    return idx, None
 
 def gather_visuals(meta):
     if CHANNEL_NICHE == "uk_vs_us_quiz" and "rounds" in meta:
@@ -368,25 +380,12 @@ def gather_visuals(meta):
     while len(queries) < 20:
         queries.append(f"{CHANNEL_NICHE.replace('_', ' ')} concept {len(queries)+1}")
 
-    motions = [
-        "scale=1600:900,zoompan=z='min(zoom+0.0025,1.20)':d=105:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=30",
-        "scale=1600:900,zoompan=z='if(lte(zoom,1.0),1.20,max(1.001,zoom-0.0025))':d=105:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=30"
-    ]
+    tasks = [(idx, q, style_hint) for idx, q in enumerate(queries[:20])]
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        results = list(executor.map(_download_and_encode_scene, tasks))
 
-    clips = []
-    for idx, q in enumerate(queries[:20]):
-        img_file = f"scene_img_{idx}.jpg"
-        clip_file = f"scene_clip_{idx}.mp4"
-        if fetch_single_image(q, style_hint, img_file):
-            subprocess.run([
-                "ffmpeg", "-y", "-loop", "1", "-i", img_file,
-                "-vf", motions[idx % len(motions)],
-                "-t", "3.5", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                clip_file
-            ], check=True)
-            clips.append(clip_file)
-
-    print(f"Successfully generated {len(clips)} distinct moving scene clips.")
+    clips = [clip for _, clip in sorted(results) if clip is not None]
+    print(f"Fast-generated {len(clips)} distinct moving scene clips.")
     return clips
 
 def get_background_music(voice_duration, out_music="bg_music.mp3"):
@@ -437,6 +436,7 @@ def create_thumbnail(thumb_text, thumb_query="dramatic scene", output_img="thumb
         draw.text((85, y), line, fill=fill_color, font=font_big)
         y += 145
     img.save(output_img, quality=95)
+
 def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
     voice_duration = get_audio_duration(audio_file)
     bg_music = get_background_music(voice_duration)
