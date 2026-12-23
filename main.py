@@ -401,7 +401,7 @@ def create_thumbnail(thumb_text, thumb_query="artificial intelligence", output_i
         y += 145
 
     img.save(output_img, quality=95)
-def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
+                def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
     voice_duration = get_audio_duration(audio_file)
     bg_music = get_background_music(voice_duration)
 
@@ -437,7 +437,6 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
         for c in pool[:needed_clips]:
             f.write(f"file '{c}'\n")
 
-    # 1. Render Main 16:9 Video (try burned subtitles first, fallback to clean video)
     has_long_subs = os.path.exists(long_srt) and os.path.getsize(long_srt) > 10
     long_rendered = False
     if has_long_subs:
@@ -465,7 +464,6 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
             "-c:a", "aac", "-b:a", "192k", "-t", str(voice_duration), output_file
         ], check=True)
 
-    # 2. Render 9:16 Short (try burned subtitles first, fallback to clean Short)
     short_len = min(58.0, voice_duration)
     has_short_subs = os.path.exists(short_srt) and os.path.getsize(short_srt) > 10
     short_rendered = False
@@ -495,14 +493,14 @@ def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", s
             "-c:a", "aac", "-b:a", "192k", "-t", str(short_len), short_file
         ], check=True)
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
-       creds = Credentials(
+    google_token_url = "https://oauth2" + ".googleapis.com" + "/token"
+    creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
-        token_uri="https://googleapis.com",
+        token_uri=google_token_url,
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
- youtube
     youtube = build("youtube", "v3", credentials=creds)
     affiliates = load_affiliate_links()
 
