@@ -358,37 +358,38 @@ def _download_and_encode_scene(args):
     return idx, None
 
 def gather_visuals(meta):
-    if CHANNEL_NICHE == "uk_vs_us_quiz" and "rounds" in meta:
-        clips = []
-        for idx, r in enumerate(meta["rounds"]):
-            raw_img = f"quiz_raw_{idx}.jpg"
-            fetch_single_image(r["item_query"], "isolated object on clean white background, studio photo", raw_img)
-            q_card = f"quiz_q_{idx}.jpg"
-            a_card = f"quiz_a_{idx}.jpg"
-            build_quiz_card(raw_img, r["uk_word"], r["us_word"], reveal=False, out_path=q_card)
-            build_quiz_card(raw_img, r["uk_word"], r["us_word"], reveal=True, out_path=a_card)
-            for tag, card_img, dur in [("q", q_card, "3.2"), ("a", a_card, "2.5")]:
-                c_mp4 = f"quiz_clip_{idx}_{tag}.mp4"
-                subprocess.run([
-                    "ffmpeg", "-y", "-loop", "1", "-i", card_img, "-vf", "scale=1280:720,fps=30",
-                    "-t", dur, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", c_mp4
-                ], check=True)
-                clips.append(c_mp4)
-        return clips
-
-    style_key = resolve_style()
-    style_hint = STYLE_PROMPTS.get(style_key, STYLE_PROMPTS["cinematic"])
-    queries = list(meta.get("search_queries", []))
-    while len(queries) < 20:
-        queries.append(f"{CHANNEL_NICHE.replace('_', ' ')} concept {len(queries)+1}")
-
-    tasks = [(idx, q, style_hint) for idx, q in enumerate(queries[:20])]
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        results = list(executor.map(_download_and_encode_scene, tasks))
-
-    clips = [clip for _, clip in sorted(results) if clip is not None]
-    print(f"Fast-generated {len(clips)} distinct moving scene clips.")
-    return clips
+        if CHANNEL_NICHE == "uk_vs_us_quiz":
+        quiz_prompt = f"""
+        Create a 10-round UK vs US English countdown quiz on: "{topic}".
+        Return ONLY valid JSON:
+        - "title": catchy title under 60 chars
+        - "short_title": punchy title under 45 chars ending with #Shorts
+        - "thumb_text": "UK VS US TEST"
+        - "thumb_query": "british american flags colorful"
+        - "description": 2-sentence quiz challenge description
+        - "tags": ["uk vs us", "english quiz", "trivia", "shorts"]
+        - "rounds": list of 10 objects, each with "item_query", "uk_word", "us_word"
+        """
+        meta = json.loads(call_gemini_with_retry(quiz_prompt, as_json=True))
+        rounds = meta.get("rounds", [])
+        if not rounds:
+            rounds = [
+                {"item_query": "eggplant", "uk_word": "Aubergine", "us_word": "Eggplant"},
+                {"item_query": "clothespin", "uk_word": "Clothes Peg", "us_word": "Clothespin"},
+                {"item_query": "flashlight", "uk_word": "Torch", "us_word": "Flashlight"},
+                {"item_query": "zucchini", "uk_word": "Courgette", "us_word": "Zucchini"},
+                {"item_query": "ladybug", "uk_word": "Ladybird", "us_word": "Ladybug"}
+            ]
+            meta["rounds"] = rounds
+        narration_parts = ["Can you guess both the British and American names before the 3 second timer runs out? Let's test your brain!"]
+        for i, r in enumerate(rounds, 1):
+            uk = r.get("uk_word", "British")
+            us = r.get("us_word", "American")
+            narration_parts.append(f"Round {i}. What is this called in the UK versus the US? Three, two, one! In the UK it's {uk}, and in the US it's {us}.")
+        narration_parts.append("Comment your score out of 10 below and subscribe for daily brain challenges!")
+        meta["narration"] = "\n".join(narration_parts)
+        meta["search_queries"] = [r.get("item_query", "everyday object") for r in rounds]
+        return meta
 
 def get_background_music(voice_duration, out_music="bg_music.mp3"):
     local_music = glob.glob("music/*.mp3")
