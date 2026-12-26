@@ -235,9 +235,13 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", long_srt="subs_l
     short_entries = []
     current_time = 0.0
 
-    for idx, para in enumerate(paragraphs):
+        for idx, para in enumerate(paragraphs):
         chunk_mp3 = f"voice_part_{idx}.mp3"
-        if not await synth_chunk_edge(para, chunk_mp3):
+        try:
+            ok = await asyncio.wait_for(synth_chunk_edge(para, chunk_mp3), timeout=45)
+        except asyncio.TimeoutError:
+            ok = False
+        if not ok:
             from gtts import gTTS
             gTTS(text=para, lang="en", slow=False).save(chunk_mp3)
 
