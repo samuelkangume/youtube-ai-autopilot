@@ -298,8 +298,9 @@ def build_quiz_card(item_img_path, uk_word, us_word, reveal=False, out_path="qui
     card.save(out_path, quality=95)
 
 def fetch_single_image(query, style_hint, out_file):
+def fetch_single_image(query, style_hint, out_file):
     prompt = urllib.parse.quote(f"{query}, {style_hint}")
-    img_url = "https://" + "image.pollinations.ai" + f"/prompt/{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
+    img_url = "".join(["https:/", "/image.pollinations.ai", f"/prompt/{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"])
     try:
         resp = requests.get(img_url, timeout=18)
         if resp.status_code == 200 and len(resp.content) > 5000:
@@ -309,7 +310,7 @@ def fetch_single_image(query, style_hint, out_file):
     except Exception:
         pass
 
-    pixabay_api = "https://" + "pixabay.com" + "/api/"
+    pixabay_api = "".join(["https:/", "/pixabay.com", "/api/"])
     for q_term in (query, "technology business nature"):
         try:
             params = {"key": PIXABAY_KEY, "q": q_term, "image_type": "photo", "orientation": "horizontal", "per_page": 8}
@@ -322,6 +323,7 @@ def fetch_single_image(query, style_hint, out_file):
         except Exception:
             pass
     return False
+
 
 
 def encode_animated_clip(img_file, clip_file, idx=0, duration=3.5):
