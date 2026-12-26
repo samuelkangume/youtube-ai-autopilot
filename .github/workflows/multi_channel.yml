@@ -108,29 +108,31 @@ jobs:
             niche: "twenty_year_vision"
             token_secret: "YT_REFRESH_20"
 
-    # Only run the 5 channels belonging to the current scheduled hour (or run all on manual click)
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
-
     steps:
       - name: Checkout Repository
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         uses: actions/checkout@v4
 
       - name: Set up Python 3.11
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Install FFmpeg & Fonts
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
 
       - name: Install Python Dependencies
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         run: |
           pip install --upgrade pip
           pip install google-genai google-auth google-api-python-client edge-tts gTTS Pillow requests
 
       - name: Run Video Generator & Uploader (Channel ${{ matrix.id }} - ${{ matrix.niche }})
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
