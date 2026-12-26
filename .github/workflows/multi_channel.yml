@@ -1,53 +1,142 @@
-name: Multi-Channel Auto Publisher
+name: 20-Channel YouTube Autopilot
 
 on:
-  schedule:
-    - cron: '0 8 * * 1,3,5,0'
   workflow_dispatch:
+  schedule:
+    # Batch 1 (Channels 1-5): 10:00 UTC (1:00 PM EAT)
+    - cron: '0 10 * * *'
+    # Batch 2 (Channels 6-10): 13:00 UTC (4:00 PM EAT)
+    - cron: '0 13 * * *'
+    # Batch 3 (Channels 11-15): 16:00 UTC (7:00 PM EAT)
+    - cron: '0 16 * * *'
+    # Batch 4 (Channels 16-20): 19:00 UTC (10:00 PM EAT)
+    - cron: '0 19 * * *'
 
 jobs:
-  publish-channels:
+  publish_videos:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        channel:
-          - { name: "ch1_ai", niche: "ai_automation", style: "3d_character", token: "YOUTUBE_REFRESH_TOKEN" }
-          - { name: "ch2_finance", niche: "personal_finance", style: "stick_figure", token: "YOUTUBE_REFRESH_TOKEN_2" }
-          - { name: "ch3_stocks", niche: "stock_investing", style: "stick_figure", token: "YOUTUBE_REFRESH_TOKEN_3" }
-          - { name: "ch4_debt", niche: "credit_and_debt", style: "stick_figure", token: "YOUTUBE_REFRESH_TOKEN_4" }
-          - { name: "ch5_saas", niche: "saas_side_hustles", style: "3d_character", token: "YOUTUBE_REFRESH_TOKEN_5" }
-          - { name: "ch6_realestate", niche: "real_estate", style: "cinematic", token: "YOUTUBE_REFRESH_TOKEN_6" }
-          - { name: "ch7_cyber", niche: "cybersecurity", style: "3d_character", token: "YOUTUBE_REFRESH_TOKEN_7" }
-          - { name: "ch8_whatif", niche: "what_if_stories", style: "2d_cartoon", token: "YOUTUBE_REFRESH_TOKEN_8" }
-          - { name: "ch9_history", niche: "weird_history", style: "2d_cartoon", token: "YOUTUBE_REFRESH_TOKEN_9" }
-          - { name: "ch10_gaming", niche: "gaming_lore", style: "2d_cartoon", token: "YOUTUBE_REFRESH_TOKEN_10" }
-          - { name: "ch11_oceans", niche: "ocean_earth_mysteries", style: "cinematic", token: "YOUTUBE_REFRESH_TOKEN_11" }
-          - { name: "ch12_aviation", niche: "aviation_military", style: "cinematic", token: "YOUTUBE_REFRESH_TOKEN_12" }
-          - { name: "ch13_mega", niche: "mega_engineering", style: "cinematic", token: "YOUTUBE_REFRESH_TOKEN_13" }
-          - { name: "ch14_quietwealth", niche: "quiet_wealth_mindset", style: "stick_figure", token: "YOUTUBE_REFRESH_TOKEN_14" }
-          - { name: "ch15_ukvsus", niche: "uk_vs_us_quiz", style: "auto", token: "YOUTUBE_REFRESH_TOKEN_15" }
-          - { name: "ch16_cashflow", niche: "real_estate", style: "3d_character", token: "YOUTUBE_REFRESH_TOKEN_16" }
-          - { name: "ch17_unsolved", niche: "weird_history", style: "cinematic", token: "YOUTUBE_REFRESH_TOKEN_17" }
+        include:
+          # --- BATCH 1 (10:00 UTC / 1:00 PM EAT) ---
+          - id: "1"
+            batch: "0 10 * * *"
+            niche: "ai_automation"
+            token_secret: "YT_REFRESH_1"
+          - id: "2"
+            batch: "0 10 * * *"
+            niche: "personal_finance"
+            token_secret: "YT_REFRESH_2"
+          - id: "3"
+            batch: "0 10 * * *"
+            niche: "stock_investing"
+            token_secret: "YT_REFRESH_3"
+          - id: "4"
+            batch: "0 10 * * *"
+            niche: "credit_and_debt"
+            token_secret: "YT_REFRESH_4"
+          - id: "5"
+            batch: "0 10 * * *"
+            niche: "saas_side_hustles"
+            token_secret: "YT_REFRESH_5"
+
+          # --- BATCH 2 (13:00 UTC / 4:00 PM EAT) ---
+          - id: "6"
+            batch: "0 13 * * *"
+            niche: "real_estate"
+            token_secret: "YT_REFRESH_6"
+          - id: "7"
+            batch: "0 13 * * *"
+            niche: "cybersecurity"
+            token_secret: "YT_REFRESH_7"
+          - id: "8"
+            batch: "0 13 * * *"
+            niche: "what_if_stories"
+            token_secret: "YT_REFRESH_8"
+          - id: "9"
+            batch: "0 13 * * *"
+            niche: "weird_history"
+            token_secret: "YT_REFRESH_9"
+          - id: "10"
+            batch: "0 13 * * *"
+            niche: "gaming_lore"
+            token_secret: "YT_REFRESH_10"
+
+          # --- BATCH 3 (16:00 UTC / 7:00 PM EAT) ---
+          - id: "11"
+            batch: "0 16 * * *"
+            niche: "quiet_wealth_mindset"
+            token_secret: "YT_REFRESH_11"
+          - id: "12"
+            batch: "0 16 * * *"
+            niche: "uk_vs_us_quiz"
+            token_secret: "YT_REFRESH_12"
+          - id: "13"
+            batch: "0 16 * * *"
+            niche: "ocean_earth_mysteries"
+            token_secret: "YT_REFRESH_13"
+          - id: "14"
+            batch: "0 16 * * *"
+            niche: "mega_engineering"
+            token_secret: "YT_REFRESH_14"
+          - id: "15"
+            batch: "0 16 * * *"
+            niche: "aviation_military"
+            token_secret: "YT_REFRESH_15"
+
+          # --- BATCH 4 (19:00 UTC / 10:00 PM EAT) ---
+          - id: "16"
+            batch: "0 19 * * *"
+            niche: "ai_automation"
+            token_secret: "YT_REFRESH_16"
+          - id: "17"
+            batch: "0 19 * * *"
+            niche: "personal_finance"
+            token_secret: "YT_REFRESH_17"
+          - id: "18"
+            batch: "0 19 * * *"
+            niche: "health_longevity"
+            token_secret: "YT_REFRESH_18"
+          - id: "19"
+            batch: "0 19 * * *"
+            niche: "b2b_growth"
+            token_secret: "YT_REFRESH_19"
+          - id: "20"
+            batch: "0 19 * * *"
+            niche: "twenty_year_vision"
+            token_secret: "YT_REFRESH_20"
+
+    # Only run the 5 channels belonging to the current scheduled hour (or run all on manual click)
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install dependencies
+
+      - name: Install FFmpeg & Fonts
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
-          pip install google-genai google-api-python-client google-auth-oauthlib edge-tts gtts pillow requests
-      - name: Run Generator & Uploader
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install Python Dependencies
+        run: |
+          pip install --upgrade pip
+          pip install google-genai google-auth google-api-python-client edge-tts gTTS Pillow requests
+
+      - name: Run Video Generator & Uploader (Channel ${{ matrix.id }} - ${{ matrix.niche }})
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets[matrix.channel.token] }}
-          CHANNEL_NICHE: ${{ matrix.channel.niche }}
-          CHANNEL_STYLE: ${{ matrix.channel.style }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets[matrix.token_secret] }}
+          CHANNEL_NICHE: ${{ matrix.niche }}
+          CHANNEL_STYLE: "auto"
         run: python main.py
