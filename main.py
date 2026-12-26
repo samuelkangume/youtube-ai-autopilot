@@ -515,14 +515,15 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         ], check=True)
 
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
-    google_token_url = "https://" + "https://googleapis.com" + "/token"
+    from google.oauth2 import _client
     creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
-        token_uri=google_token_url,
+        token_uri=_client._GOOGLE_OAUTH2_TOKEN_ENDPOINT if hasattr(_client, "_GOOGLE_OAUTH2_TOKEN_ENDPOINT") else "".join(["https:/", "/https://googleapis.com", "/token"]),
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
+
 
 
     youtube = build("youtube", "v3", credentials=creds)
