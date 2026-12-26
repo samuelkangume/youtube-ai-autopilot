@@ -1,6 +1,4 @@
 import os
-from concurrent.futures import ThreadPoolExecutor
-
 import re
 import glob
 import json
@@ -9,6 +7,7 @@ import asyncio
 import random
 import urllib.parse
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
@@ -112,9 +111,26 @@ NICHE_TOPICS = {
         "How Stealth Fighter Jets Become Invisible to Enemy Radar",
         "Inside a Nuclear Submarine: How Crews Survive 6 Months Underwater",
         "Top 5 Fastest Military Aircraft Ever Built in History"
+    ],
+    "health_longevity": [
+        "7 Daily Habits That Reverse Brain Aging and Boost Deep Sleep",
+        "What Happens to Your Body After 30 Days of Cutting Added Sugar",
+        "The Science of Longevity: How Centenarians Eat, Move, and Recover",
+        "5 Morning Mistakes Destroying Your Energy and Cortisol Levels"
+    ],
+    "b2b_growth": [
+        "How B2B Agencies Land $5,000/Month Retainer Clients Without Cold Calling",
+        "The Exact Outbound Sales System Scaling B2B Startups to $1M ARR",
+        "Why Most B2B Offers Fail (And How to Craft an Irresistible Guarantee)",
+        "LinkedIn B2B Lead Generation Funnel Explained Step-by-Step"
+    ],
+    "twenty_year_vision": [
+        "What the World Will Look Like in 2046: AI, Energy, and Space Cities",
+        "20-Year Wealth Blueprint: Industries Creating the Next Wave of Billionaires",
+        "How Humanoid Robots and Autonomous Factories Will Reshape Jobs by 2045",
+        "The Next 20 Years of Medicine: Gene Editing and 120-Year Lifespans"
     ]
 }
-
 STYLE_PROMPTS = {
     "3d_character": "3D Pixar clay toy render style, cute expressive stylized character, soft studio lighting, vibrant clean background, high detail, no text",
     "stick_figure": "Minimalist 2D black stick figure illustration on clean off-white paper background, bold expressive lines, subtle yellow highlight, no text",
@@ -130,9 +146,12 @@ def resolve_style():
         return "2d_cartoon"
     if CHANNEL_NICHE in {"personal_finance", "credit_and_debt", "quiet_wealth_mindset"}:
         return "stick_figure"
-    if CHANNEL_NICHE in {"ai_automation", "saas_side_hustles"}:
+    if CHANNEL_NICHE in {"ai_automation", "saas_side_hustles", "b2b_growth", "health_longevity"}:
         return "3d_character"
+    if CHANNEL_NICHE in {"aviation_military", "mega_engineering", "twenty_year_vision"}:
+        return "real_figures"
     return "cinematic"
+
 def call_gemini_with_retry(prompt, as_json=False):
     client = genai.Client(api_key=GEMINI_KEY)
     config = {"response_mime_type": "application/json"} if as_json else {}
@@ -170,12 +189,22 @@ def generate_script():
           - "us_word": American word
         """
         meta = json.loads(call_gemini_with_retry(quiz_prompt, as_json=True))
+        rounds = meta.get("rounds", [])
+        if not rounds:
+            rounds = [
+                {"item_query": "eggplant", "uk_word": "Aubergine", "us_word": "Eggplant"},
+                {"item_query": "clothespin", "uk_word": "Clothes Peg", "us_word": "Clothespin"},
+                {"item_query": "flashlight", "uk_word": "Torch", "us_word": "Flashlight"},
+                {"item_query": "zucchini", "uk_word": "Courgette", "us_word": "Zucchini"},
+                {"item_query": "ladybug", "uk_word": "Ladybird", "us_word": "Ladybug"}
+            ]
+            meta["rounds"] = rounds
         narration_parts = ["Can you guess both the British and American names before the 3 second timer runs out? Let's test your brain!"]
-        for i, r in enumerate(meta["rounds"], 1):
+        for i, r in enumerate(rounds, 1):
             narration_parts.append(f"Round {i}. What is this called in the UK versus the US? Three, two, one! In the UK it's {r['uk_word']}, and in the US it's {r['us_word']}.")
         narration_parts.append("Comment your score out of 10 below and subscribe for daily brain challenges!")
         meta["narration"] = "\n".join(narration_parts)
-        meta["search_queries"] = [r["item_query"] for r in meta["rounds"]]
+        meta["search_queries"] = [r["item_query"] for r in rounds]
         return meta
 
     meta_prompt = f"""
@@ -184,7 +213,7 @@ def generate_script():
     - "title": high-curiosity catchy title under 62 chars using power words (Secret, Mistake, Truth, Exposed, Exact)
     - "short_title": scroll-stopping 45-char vertical Short title ending with #Shorts
     - "thumb_text": 3 bold uppercase curiosity words for thumbnail (e.g. "STOP DOING THIS" or "THE HIDDEN TRUTH")
-    - "thumb_query": 3-word vivid visual scene description for thumbnail background
+    - "thumb_query": 3-word vivid visual scene description for thumbnail and opening hook frame
     - "description": 3-sentence engaging summary with timestamps (0:00 Hook, 0:45 Key Breakdown, 4:30 Action Plan)
     - "tags": list of 12 high-RPM SEO tags
     - "search_queries": list of 20 distinct 3-word visual scene prompts matching every single beat of the video
@@ -283,8 +312,6 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", long_srt="subs_l
         f.write("\n".join(long_entries))
     with open(short_srt, "w", encoding="utf-8") as f:
         f.write("\n".join(short_entries))
-        from concurrent.futures import ThreadPoolExecutor
-
 def build_quiz_card(item_img_path, uk_word, us_word, reveal=False, out_path="quiz_card.jpg"):
     card = Image.new("RGB", (1280, 720), (245, 240, 225))
     draw = ImageDraw.Draw(card)
@@ -316,7 +343,7 @@ def fetch_single_image(query, style_hint, out_file):
     prompt = urllib.parse.quote(f"{query}, {style_hint}")
     img_url = f"https://pollinations.ai{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
     try:
-        resp = requests.get(img_url, timeout=12)
+        resp = requests.get(img_url, timeout=15)
         if resp.status_code == 200 and len(resp.content) > 5000:
             with open(out_file, "wb") as f:
                 f.write(resp.content)
@@ -337,60 +364,60 @@ def fetch_single_image(query, style_hint, out_file):
             pass
     return False
 
+def encode_animated_clip(img_file, clip_file, idx=0, duration=3.5):
+    vf = (
+        "scale=1400:788,crop=1280:720:'(in_w-out_w)/2+((in_w-out_w)/2)*sin(t*0.8)':'(in_h-out_h)/2',fps=30"
+        if idx % 2 == 0 else
+        "scale=1400:788,crop=1280:720:'(in_w-out_w)/2':'(in_h-out_h)/2+((in_h-out_h)/2)*cos(t*0.8)',fps=30"
+    )
+    subprocess.run([
+        "ffmpeg", "-y", "-loop", "1", "-i", img_file,
+        "-vf", vf,
+        "-t", str(duration), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
+        clip_file
+    ], check=True)
+    return clip_file
+
 def _download_and_encode_scene(args):
     idx, q, style_hint = args
     img_file = f"scene_img_{idx}.jpg"
     clip_file = f"scene_clip_{idx}.mp4"
     if fetch_single_image(q, style_hint, img_file):
-        # Fast animated pan/zoom via dynamic crop (10x faster than zoompan)
-        vf = (
-            "scale=1400:788,crop=1280:720:'(in_w-out_w)/2+((in_w-out_w)/2)*sin(t*0.8)':'(in_h-out_h)/2',fps=30"
-            if idx % 2 == 0 else
-            "scale=1400:788,crop=1280:720:'(in_w-out_w)/2':'(in_h-out_h)/2+((in_h-out_h)/2)*cos(t*0.8)',fps=30"
-        )
-        subprocess.run([
-            "ffmpeg", "-y", "-loop", "1", "-i", img_file,
-            "-vf", vf,
-            "-t", "3.5", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
-            clip_file
-        ], check=True)
+        encode_animated_clip(img_file, clip_file, idx=idx, duration=3.5)
         return idx, clip_file
     return idx, None
 
 def gather_visuals(meta):
-        if CHANNEL_NICHE == "uk_vs_us_quiz":
-        quiz_prompt = f"""
-        Create a 10-round UK vs US English countdown quiz on: "{topic}".
-        Return ONLY valid JSON:
-        - "title": catchy title under 60 chars
-        - "short_title": punchy title under 45 chars ending with #Shorts
-        - "thumb_text": "UK VS US TEST"
-        - "thumb_query": "british american flags colorful"
-        - "description": 2-sentence quiz challenge description
-        - "tags": ["uk vs us", "english quiz", "trivia", "shorts"]
-        - "rounds": list of 10 objects, each with "item_query", "uk_word", "us_word"
-        """
-        meta = json.loads(call_gemini_with_retry(quiz_prompt, as_json=True))
-        rounds = meta.get("rounds", [])
-        if not rounds:
-            rounds = [
-                {"item_query": "eggplant", "uk_word": "Aubergine", "us_word": "Eggplant"},
-                {"item_query": "clothespin", "uk_word": "Clothes Peg", "us_word": "Clothespin"},
-                {"item_query": "flashlight", "uk_word": "Torch", "us_word": "Flashlight"},
-                {"item_query": "zucchini", "uk_word": "Courgette", "us_word": "Zucchini"},
-                {"item_query": "ladybug", "uk_word": "Ladybird", "us_word": "Ladybug"}
-            ]
-            meta["rounds"] = rounds
-        narration_parts = ["Can you guess both the British and American names before the 3 second timer runs out? Let's test your brain!"]
-        for i, r in enumerate(rounds, 1):
-            uk = r.get("uk_word", "British")
-            us = r.get("us_word", "American")
-            narration_parts.append(f"Round {i}. What is this called in the UK versus the US? Three, two, one! In the UK it's {uk}, and in the US it's {us}.")
-        narration_parts.append("Comment your score out of 10 below and subscribe for daily brain challenges!")
-        meta["narration"] = "\n".join(narration_parts)
-        meta["search_queries"] = [r.get("item_query", "everyday object") for r in rounds]
-        return meta
+    style_hint = STYLE_PROMPTS.get(resolve_style(), STYLE_PROMPTS["cinematic"])
 
+    if CHANNEL_NICHE == "uk_vs_us_quiz":
+        quiz_clips = []
+        for idx, r in enumerate(meta.get("rounds", [])):
+            raw_img = f"quiz_item_{idx}.jpg"
+            fetch_single_image(r.get("item_query", "everyday object"), "clean studio product photo white background", raw_img)
+            q_card = f"quiz_q_{idx}.jpg"
+            a_card = f"quiz_a_{idx}.jpg"
+            build_quiz_card(raw_img, r.get("uk_word", ""), r.get("us_word", ""), reveal=False, out_path=q_card)
+            build_quiz_card(raw_img, r.get("uk_word", ""), r.get("us_word", ""), reveal=True, out_path=a_card)
+            quiz_clips.append(encode_animated_clip(q_card, f"quiz_clip_q_{idx}.mp4", idx=idx, duration=4.0))
+            quiz_clips.append(encode_animated_clip(a_card, f"quiz_clip_a_{idx}.mp4", idx=idx+1, duration=3.5))
+        return quiz_clips
+
+    queries = meta.get("search_queries", [])
+    tasks = [(idx, q, style_hint) for idx, q in enumerate(queries)]
+    results = []
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        for idx, clip_path in executor.map(_download_and_encode_scene, tasks):
+            if clip_path:
+                results.append((idx, clip_path))
+    results.sort(key=lambda x: x[0])
+    clips = [c for _, c in results]
+
+    if not clips:
+        fallback = Image.new("RGB", (1280, 720), (18, 24, 48))
+        fallback.save("fallback.jpg")
+        clips.append(encode_animated_clip("fallback.jpg", "fallback.mp4", idx=0, duration=4.0))
+    return clips
 def get_background_music(voice_duration, out_music="bg_music.mp3"):
     local_music = glob.glob("music/*.mp3")
     if local_music:
@@ -407,46 +434,53 @@ def get_background_music(voice_duration, out_music="bg_music.mp3"):
     ], check=True)
     return out_music
 
-def create_thumbnail(thumb_text, thumb_query="dramatic scene", output_img="thumb.jpg"):
+def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", output_img="thumb.jpg"):
     style_hint = STYLE_PROMPTS.get(resolve_style(), STYLE_PROMPTS["cinematic"])
     img = None
     if fetch_single_image(thumb_query, style_hint, "thumb_bg.jpg"):
         img = Image.open("thumb_bg.jpg").convert("RGB").resize((1280, 720))
-        img = ImageEnhance.Brightness(img).enhance(0.68)
-        img = ImageEnhance.Contrast(img).enhance(1.25)
+        img = ImageEnhance.Brightness(img).enhance(0.72)
+        img = ImageEnhance.Contrast(img).enhance(1.28)
     if img is None:
         img = Image.new("RGB", (1280, 720), color=(12, 18, 38))
 
+    # Create animated opening hook clip (first 3.5s of video so autoplay grabs viewers immediately)
+    img.save("hook_clean.jpg", quality=95)
+    hook_clip = encode_animated_clip("hook_clean.jpg", "hook_intro.mp4", idx=0, duration=3.5)
+
     draw = ImageDraw.Draw(img)
-    draw.rectangle([20, 20, 1260, 700], outline=(255, 220, 0), width=10)
-    draw.rectangle([60, 560, 420, 635], fill=(255, 45, 85))
+    draw.rectangle([20, 20, 1260, 700], outline=(255, 220, 0), width=12)
+    draw.rectangle([60, 560, 440, 640], fill=(255, 35, 75))
 
     try:
-        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 112)
-        font_badge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 38)
+        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 115)
+        font_badge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 40)
     except Exception:
         font_big = font_badge = ImageFont.load_default()
 
-    draw.text((85, 572), "MUST WATCH", fill=(255, 255, 255), font=font_badge)
+    draw.text((88, 574), "WATCH THIS", fill=(255, 255, 255), font=font_badge)
     words = thumb_text.upper().split()
     lines = [" ".join(words[:2]), " ".join(words[2:4])] if len(words) > 2 else [" ".join(words)]
-    y = 135
+    y = 130
     for idx, line in enumerate(lines):
-        fill_color = (255, 230, 0) if idx == 0 else (255, 255, 255)
-        for dx in (-6, 0, 6):
-            for dy in (-6, 0, 6):
+        fill_color = (255, 235, 0) if idx == 0 else (255, 255, 255)
+        for dx in (-7, 0, 7):
+            for dy in (-7, 0, 7):
                 draw.text((85 + dx, y + dy), line, fill=(0, 0, 0), font=font_big)
         draw.text((85, y), line, fill=fill_color, font=font_big)
-        y += 145
+        y += 148
     img.save(output_img, quality=95)
+    return hook_clip
 
-def build_videos(clip_files, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
+def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
     voice_duration = get_audio_duration(audio_file)
     bg_music = get_background_music(voice_duration)
 
     needed_clips = int(voice_duration // 3.5) + 4
     with open("clips.txt", "w", encoding="utf-8") as f:
         pool = []
+        if hook_clip and os.path.exists(hook_clip):
+            pool.append(hook_clip)
         while len(pool) < needed_clips:
             batch = list(clip_files)
             if CHANNEL_NICHE != "uk_vs_us_quiz":
@@ -492,7 +526,7 @@ def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
         full_description = f"{affiliates}\n\nWatch the full breakdown on our channel!\n#Shorts #{clean_tag} #Viral"
     else:
         title = meta["title"][:95]
-        full_description = f"{affiliates}\n\n{meta['description']}\n\nSubscribe for weekly deep-dives!\n#{clean_tag} #2026"
+        full_description = f"{affiliates}\n\n{meta['description']}\n\nSubscribe for daily insights!\n#{clean_tag} #2027"
 
     body = {
         "snippet": {
@@ -514,8 +548,8 @@ def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
 if __name__ == "__main__":
     meta = generate_script()
     asyncio.run(make_voiceover_and_subs(meta["narration"]))
+    hook_clip = create_thumbnail_and_hook(meta.get("thumb_text", "THE HIDDEN TRUTH"), meta.get("thumb_query", "dramatic scene"))
     clips = gather_visuals(meta)
-    create_thumbnail(meta.get("thumb_text", "THE HIDDEN TRUTH"), meta.get("thumb_query", "dramatic scene"))
-    build_videos(clips)
+    build_videos(clips, hook_clip=hook_clip)
     upload_to_youtube("final_video.mp4", "thumb.jpg", meta, is_short=False)
     upload_to_youtube("short_video.mp4", None, meta, is_short=True)
