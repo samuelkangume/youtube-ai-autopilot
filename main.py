@@ -458,29 +458,57 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         for c in pool[:needed_clips]:
             f.write(f"file '{os.path.abspath(c)}'\n")
 
-    long_style = "Fontname=DejaVuSans,FontSize=22,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,MarginV=35"
-    subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
-        "-i", audio_file, "-i", bg_music,
-        "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
-        "-map", "0:v", "-map", "[aout]",
-        "-vf", f"subtitles={long_srt}:force_style='{long_style}'",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
-        "-t", str(voice_duration), output_file
-    ], check=True)
+    # Main 16:9 video (with safe fallback if subtitle filter ever fails)
+    has_long_subs = os.path.exists(long_srt) and os.path.getsize(long_srt) > 10
+    long_style = "FontSize=22,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,MarginV=35"
+    try:
+        cmd_long = [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+            "-i", audio_file, "-i", bg_music,
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-map", "0:v", "-map", "[aout]"
+        ]
+        if has_long_subs:
+            cmd_long += ["-vf", f"subtitles={long_srt}:force_style='{long_style}'"]
+        cmd_long += ["-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k", "-t", str(voice_duration), output_file]
+        subprocess.run(cmd_long, check=True)
+    except subprocess.CalledProcessError:
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+            "-i", audio_file, "-i", bg_music,
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-map", "0:v", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+            "-t", str(voice_duration), output_file
+        ], check=True)
 
+    # Vertical 9:16 Short (with safe fallback)
     short_len = min(58.0, voice_duration)
-    short_style = "Fontname=DejaVuSans,FontSize=13,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65"
-    subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
-        "-i", audio_file, "-i", bg_music,
-        "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
-        "-map", "0:v", "-map", "[aout]",
-        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,subtitles={short_srt}:force_style='{short_style}'",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
-        "-t", str(short_len), short_file
-    ], check=True)
-
+    has_short_subs = os.path.exists(short_srt) and os.path.getsize(short_srt) > 10
+    short_style = "FontSize=13,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65"
+    try:
+        vf_short = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+        if has_short_subs:
+            vf_short += f",subtitles={short_srt}:force_style='{short_style}'"
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+            "-i", audio_file, "-i", bg_music,
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-map", "0:v", "-map", "[aout]",
+            "-vf", vf_short,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+            "-t", str(short_len), short_file
+        ], check=True)
+    except subprocess.CalledProcessError:
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+            "-i", audio_file, "-i", bg_music,
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-map", "0:v", "-map", "[aout]",
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+            "-t", str(short_len), short_file
+        ], check=True)
 
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
     creds = Credentials(
