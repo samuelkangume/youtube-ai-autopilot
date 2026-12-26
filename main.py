@@ -7,6 +7,7 @@ import asyncio
 import random
 import urllib.parse
 import subprocess
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
@@ -25,111 +26,46 @@ REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
 CHANNEL_NICHE = os.environ.get("CHANNEL_NICHE", "ai_automation")
 CHANNEL_STYLE = os.environ.get("CHANNEL_STYLE", "auto")
 
-NICHE_TOPICS = {
-    "ai_automation": [
-        "How to Automate Your Entire Business Workflow With Make and AI Agents",
-        "Top 5 Free AI Automation Tools Replacing $1,000/Month Software",
-        "Build an AI Voice Receptionist That Books Clients Automatically",
-        "AI Workflow Automation vs Hiring a Virtual Assistant: Full Cost Breakdown"
-    ],
-    "personal_finance": [
-        "The 50/30/20 Budget Rule Explained: How to Save Your First $10,000",
-        "7 Silent Money Habits Keeping Middle-Class Earners Broke",
-        "How to Build a 6-Month Emergency Fund Fast on an Average Salary",
-        "High-Yield Savings Accounts vs Money Market Funds: Where to Park Cash"
-    ],
-    "stock_investing": [
-        "Index Funds vs Individual Stocks: Which Builds Wealth Faster?",
-        "How Dividend Snowball Investing Works (Step-by-Step Math)",
-        "S&P 500 Dollar-Cost Averaging Explained for Complete Beginners",
-        "5 Financial Ratios Every Investor Must Check Before Buying a Stock"
-    ],
-    "credit_and_debt": [
-        "Debt Snowball vs Debt Avalanche: Fastest Way to Pay Off Debt",
-        "How Credit Utilization Impacts Your Credit Score (And How to Fix It)",
-        "5 Credit Card Mistakes Costing Beginners Thousands in Interest",
-        "How to Negotiate Lower Interest Rates With Lenders Step-by-Step"
-    ],
-    "saas_side_hustles": [
-        "How to Start a Faceless AI Automation Agency With Zero Upfront Cost",
-        "Top 5 Micro-SaaS Ideas Solo Founders Can Launch in 30 Days",
-        "How Affiliate Marketing Funnels Generate Passive Commissions 24/7",
-        "Selling Digital Templates & Notion Systems Online: Full Roadmap"
-    ],
-    "real_estate": [
-        "House Hacking Explained: How Beginners Live Free Using Rental Income",
-        "REITs vs Physical Rental Properties: Best Real Estate Investment?",
-        "5 Hidden Costs Every First-Time Rental Property Buyer Must Calculate",
-        "How Airbnb Arbitrage Works Without Owning Property"
-    ],
-    "cybersecurity": [
-        "7 Essential Steps to Protect Your Bank Accounts From Hackers",
-        "How Password Managers Work and Why Reusing Passwords Is Dangerous",
-        "VPNs Explained: What They Actually Hide and When You Need One",
-        "How to Spot AI Phishing Scams Before Clicking Malicious Links"
-    ],
-    "what_if_stories": [
-        "What If You Earned $1 Every Second From Age 0 to Age 100?",
-        "What If Everyone's Bank Balance Was Visible Above Their Head?",
-        "What If You Had to Spend $10 Million in 24 Hours or Lose Everything?",
-        "What If Sleep Was Optional and You Never Felt Tired Again?"
-    ],
-    "weird_history": [
-        "7 Strange Foods Soldiers Actually Ate in the Trenches",
-        "Weird Survival Rules Medieval Knights Had to Follow Every Day",
-        "5 Bizarre Ancient Inventions That Were Ahead of Their Time",
-        "What Daily Life Was Really Like Inside a Submarine Crew"
-    ],
-    "gaming_lore": [
-        "Living an Entire Life From Age 0 to 100 Inside a Survival Game World",
-        "What Happens When a Level 1 Character Refuses to Leave the Starter Village",
-        "Surviving 100 Days in a Frozen Wasteland: Full Story Breakdown",
-        "The Secret Backstory Behind Gaming's Most Famous Masked Soldiers"
-    ],
-    "quiet_wealth_mindset": [
-        "7 Psychology Tricks Rich People Use to Stay Calm Under Pressure",
-        "Why Silent People Always Win in Business and Negotiations",
-        "Stoic Habits That Make You Mentally Untouchable in 30 Days",
-        "The Hidden Dopamine Trap Keeping Smart People Average"
-    ],
-    "uk_vs_us_quiz": [
-        "British vs American English: 10 Everyday Objects With Different Names",
-        "UK vs US Food Words: Can You Score 10/10 Before the Timer Ends?",
-        "British vs American Car & Street Words That Confuse Everyone"
-    ],
-    "ocean_earth_mysteries": [
-        "7 Terrifying Deep Sea Creatures That Shouldn't Exist",
-        "What Happens at the Bottom of the Mariana Trench?",
-        "5 Unexplained Ocean Sounds Recorded by Scientists"
-    ],
-    "mega_engineering": [
-        "How Engineers Built the World's Longest Underwater Tunnel",
-        "Inside the Largest Container Ships Ever Constructed",
-        "How Mega Bridges Survive Earthquakes and Category 5 Hurricanes"
-    ],
-    "aviation_military": [
-        "How Stealth Fighter Jets Become Invisible to Enemy Radar",
-        "Inside a Nuclear Submarine: How Crews Survive 6 Months Underwater",
-        "Top 5 Fastest Military Aircraft Ever Built in History"
-    ],
-    "health_longevity": [
-        "7 Daily Habits That Reverse Brain Aging and Boost Deep Sleep",
-        "What Happens to Your Body After 30 Days of Cutting Added Sugar",
-        "The Science of Longevity: How Centenarians Eat, Move, and Recover",
-        "5 Morning Mistakes Destroying Your Energy and Cortisol Levels"
-    ],
-    "b2b_growth": [
-        "How B2B Agencies Land $5,000/Month Retainer Clients Without Cold Calling",
-        "The Exact Outbound Sales System Scaling B2B Startups to $1M ARR",
-        "Why Most B2B Offers Fail (And How to Craft an Irresistible Guarantee)",
-        "LinkedIn B2B Lead Generation Funnel Explained Step-by-Step"
-    ],
-    "twenty_year_vision": [
-        "What the World Will Look Like in 2046: AI, Energy, and Space Cities",
-        "20-Year Wealth Blueprint: Industries Creating the Next Wave of Billionaires",
-        "How Humanoid Robots and Autonomous Factories Will Reshape Jobs by 2045",
-        "The Next 20 Years of Medicine: Gene Editing and 120-Year Lifespans"
-    ]
+NICHE_DESCRIPTIONS = {
+    "ai_automation": "AI agents, Make/Zapier workflows, AI voice receptionists, replacing expensive SaaS, business automation",
+    "personal_finance": "budgeting rules, saving money fast, emergency funds, high-yield savings, middle-class money traps",
+    "stock_investing": "index funds, dividend snowballing, S&P 500 dollar-cost averaging, stock valuation ratios, long-term wealth",
+    "credit_and_debt": "debt snowball vs avalanche, boosting credit scores, credit utilization, negotiating lower APRs",
+    "saas_side_hustles": "starting an AI agency, micro-SaaS ideas, affiliate marketing funnels, selling digital Notion templates",
+    "real_estate": "house hacking, REITs vs rental properties, hidden landlord costs, Airbnb arbitrage without owning property",
+    "cybersecurity": "protecting bank accounts from hackers, password managers, VPN myths, spotting AI phishing scams",
+    "what_if_stories": "wild hypothetical thought experiments from age 0 to 100, money challenges, human biology what-ifs",
+    "weird_history": "bizarre historical survival rules, strange trench foods, forgotten ancient inventions, submarine life",
+    "gaming_lore": "surviving 100 days in harsh game worlds, level 1 character challenges, secret backstories of iconic game characters",
+    "quiet_wealth_mindset": "wealth psychology, stoic habits, negotiation silence tricks, overcoming dopamine traps",
+    "uk_vs_us_quiz": "British vs American English vocabulary quizzes, food names, car terms, everyday object differences",
+    "ocean_earth_mysteries": "deep sea creatures, Mariana trench secrets, unexplained ocean sounds, extreme Earth phenomena",
+    "mega_engineering": "longest underwater tunnels, giant container ships, earthquake-proof mega bridges, impossible construction",
+    "aviation_military": "stealth fighter jet radar evasion, nuclear submarine life, fastest military aircraft in history",
+    "health_longevity": "reversing brain aging, deep sleep habits, cutting sugar effects, centenarian longevity science, cortisol control",
+    "b2b_growth": "landing $5k/month agency retainers, outbound B2B sales systems, irresistible offers, LinkedIn B2B funnels",
+    "twenty_year_vision": "future of 2046, AI and humanoid robots reshaping jobs, future billion-dollar industries, 120-year lifespans"
+}
+
+FALLBACK_TOPICS = {
+    "ai_automation": ["How to Automate Your Entire Business Workflow With AI Agents"],
+    "personal_finance": ["The 50/30/20 Budget Rule Explained: How to Save Your First $10,000"],
+    "stock_investing": ["How Dividend Snowball Investing Works (Step-by-Step Math)"],
+    "credit_and_debt": ["Debt Snowball vs Debt Avalanche: Fastest Way to Pay Off Debt"],
+    "saas_side_hustles": ["How to Start a Faceless AI Automation Agency With Zero Upfront Cost"],
+    "real_estate": ["House Hacking Explained: How Beginners Live Free Using Rental Income"],
+    "cybersecurity": ["7 Essential Steps to Protect Your Bank Accounts From Hackers"],
+    "what_if_stories": ["What If You Earned $1 Every Second From Age 0 to Age 100?"],
+    "weird_history": ["5 Bizarre Ancient Inventions That Were Ahead of Their Time"],
+    "gaming_lore": ["Surviving 100 Days in a Frozen Wasteland: Full Story Breakdown"],
+    "quiet_wealth_mindset": ["7 Psychology Tricks Rich People Use to Stay Calm Under Pressure"],
+    "uk_vs_us_quiz": ["British vs American English: 10 Everyday Objects With Different Names"],
+    "ocean_earth_mysteries": ["What Happens at the Bottom of the Mariana Trench?"],
+    "mega_engineering": ["How Engineers Built the World's Longest Underwater Tunnel"],
+    "aviation_military": ["How Stealth Fighter Jets Become Invisible to Enemy Radar"],
+    "health_longevity": ["7 Daily Habits That Reverse Brain Aging and Boost Deep Sleep"],
+    "b2b_growth": ["How B2B Agencies Land $5,000/Month Retainer Clients Without Cold Calling"],
+    "twenty_year_vision": ["What the World Will Look Like in 2046: AI, Energy, and Space Cities"]
 }
 STYLE_PROMPTS = {
     "3d_character": "3D Pixar clay toy render style, cute expressive stylized character, soft studio lighting, vibrant clean background, high detail, no text",
@@ -169,19 +105,40 @@ def call_gemini_with_retry(prompt, as_json=False):
             print(f"Server busy, retrying in 15s... ({e})")
             time.sleep(15)
 
+def pick_fresh_topic():
+    niche_desc = NICHE_DESCRIPTIONS.get(CHANNEL_NICHE, "high-value educational insights")
+    unique_seed = f"{datetime.utcnow().strftime('%Y-%m-%d-%H')}-{random.randint(1000, 99999)}"
+    idea_prompt = f"""
+    You are a viral YouTube strategist. Generate 10 completely unique, never-repeated, high-CTR video topic ideas for the niche: "{CHANNEL_NICHE}" ({niche_desc}).
+    Randomness seed: {unique_seed}.
+    Make sure the topics are evergreen, deeply engaging, and 100% safe for YouTube monetization.
+    Return ONLY valid JSON: {{"topics": ["Topic 1", "Topic 2", ...]}}
+    """
+    try:
+        data = json.loads(call_gemini_with_retry(idea_prompt, as_json=True))
+        topics = data.get("topics", [])
+        if topics:
+            chosen = random.choice(topics)
+            print(f"Generated fresh topic for {CHANNEL_NICHE}: {chosen}")
+            return chosen
+    except Exception as e:
+        print(f"Topic generator fallback triggered: {e}")
+    return random.choice(FALLBACK_TOPICS.get(CHANNEL_NICHE, ["Top 5 Secrets Nobody Tells You"]))
+
 def generate_script():
-    topics = NICHE_TOPICS.get(CHANNEL_NICHE, NICHE_TOPICS["ai_automation"])
-    topic = random.choice(topics)
+    topic = pick_fresh_topic()
 
     if CHANNEL_NICHE == "uk_vs_us_quiz":
         quiz_prompt = f"""
-        Create a 10-round UK vs US English countdown quiz on: "{topic}".
+        Create a brand-new 10-round UK vs US English countdown quiz on: "{topic}".
+        Use 10 fresh everyday objects, foods, clothing, or household items that British and American people call different names.
         Return ONLY valid JSON:
         - "title": catchy title under 60 chars (e.g. "95% Fail This UK vs US Word Test!")
         - "short_title": punchy title under 45 chars ending with #Shorts
         - "thumb_text": "UK VS US TEST"
         - "thumb_query": "british american flags colorful"
         - "description": 2-sentence quiz challenge description
+        - "pinned_comment": fun question asking viewers their score out of 10
         - "tags": ["uk vs us", "english quiz", "trivia", "shorts"]
         - "rounds": list of 10 objects, each with:
           - "item_query": 2-word object name for photo search (e.g. "eggplant", "clothespin", "flashlight")
@@ -215,6 +172,7 @@ def generate_script():
     - "thumb_text": 3 bold uppercase curiosity words for thumbnail (e.g. "STOP DOING THIS" or "THE HIDDEN TRUTH")
     - "thumb_query": 3-word vivid visual scene description for thumbnail and opening hook frame
     - "description": 3-sentence engaging summary with timestamps (0:00 Hook, 0:45 Key Breakdown, 4:30 Action Plan)
+    - "pinned_comment": 1 engaging question related to the video to spark viewer comments
     - "tags": list of 12 high-RPM SEO tags
     - "search_queries": list of 20 distinct 3-word visual scene prompts matching every single beat of the video
     """
@@ -243,7 +201,6 @@ def load_affiliate_links():
         lines.append("\nDisclosure: Some links above are affiliate links; I may earn a commission at no extra cost to you.")
         return "\n".join(lines)
     return ""
-
 def get_audio_duration(audio_file):
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_file],
@@ -312,6 +269,7 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", long_srt="subs_l
         f.write("\n".join(long_entries))
     with open(short_srt, "w", encoding="utf-8") as f:
         f.write("\n".join(short_entries))
+
 def build_quiz_card(item_img_path, uk_word, us_word, reveal=False, out_path="quiz_card.jpg"):
     card = Image.new("RGB", (1280, 720), (245, 240, 225))
     draw = ImageDraw.Draw(card)
@@ -343,7 +301,7 @@ def fetch_single_image(query, style_hint, out_file):
     prompt = urllib.parse.quote(f"{query}, {style_hint}")
     img_url = f"https://pollinations.ai{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
     try:
-        resp = requests.get(img_url, timeout=15)
+        resp = requests.get(img_url, timeout=18)
         if resp.status_code == 200 and len(resp.content) > 5000:
             with open(out_file, "wb") as f:
                 f.write(resp.content)
@@ -423,14 +381,25 @@ def get_background_music(voice_duration, out_music="bg_music.mp3"):
     if local_music:
         subprocess.run([
             "ffmpeg", "-y", "-stream_loop", "-1", "-i", random.choice(local_music),
-            "-t", str(voice_duration + 1), "-c:a", "libmp3lame", "-q:a", "4", out_music
+            "-t", str(voice_duration + 2), "-c:a", "libmp3lame", "-q:a", "4", out_music
         ], check=True)
         return out_music
 
+    # Niche-matched royalty-free ambient synth moods
+    if CHANNEL_NICHE in {"what_if_stories", "weird_history", "gaming_lore", "ocean_earth_mysteries", "aviation_military", "cybersecurity"}:
+        # Dramatic A-Minor chord
+        chosen_chord = "0.025*sin(2*PI*110.00*t)+0.02*sin(2*PI*130.81*t)+0.015*sin(2*PI*164.81*t)"
+    elif CHANNEL_NICHE in {"ai_automation", "saas_side_hustles", "b2b_growth", "twenty_year_vision", "mega_engineering", "uk_vs_us_quiz"}:
+        # Uplifting F-Major chord
+        chosen_chord = "0.025*sin(2*PI*174.61*t)+0.02*sin(2*PI*220.00*t)+0.015*sin(2*PI*261.63*t)"
+    else:
+        # Calm C-Major chord (Finance, Investing, Health, Real Estate, Mindset)
+        chosen_chord = "0.025*sin(2*PI*130.81*t)+0.02*sin(2*PI*164.81*t)+0.015*sin(2*PI*196.00*t)"
+
     subprocess.run([
         "ffmpeg", "-y", "-f", "lavfi",
-        "-i", f"aevalsrc=0.025*sin(2*PI*130.81*t)+0.02*sin(2*PI*164.81*t)+0.015*sin(2*PI*196.00*t):d={voice_duration + 1}",
-        "-af", "lowpass=f=380,aecho=0.8:0.88:60:0.4", out_music
+        "-i", f"aevalsrc={chosen_chord}:d={voice_duration + 2}",
+        "-af", "lowpass=f=360,aecho=0.8:0.88:60:0.4", out_music
     ], check=True)
     return out_music
 
@@ -444,7 +413,7 @@ def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", output_i
     if img is None:
         img = Image.new("RGB", (1280, 720), color=(12, 18, 38))
 
-    # Create animated opening hook clip (first 3.5s of video so autoplay grabs viewers immediately)
+    # Animated opening hook clip (first 3.5s so autoplay grabs viewers immediately)
     img.save("hook_clean.jpg", quality=95)
     hook_clip = encode_animated_clip("hook_clean.jpg", "hook_intro.mp4", idx=0, duration=3.5)
 
@@ -476,7 +445,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
     voice_duration = get_audio_duration(audio_file)
     bg_music = get_background_music(voice_duration)
 
-    needed_clips = int(voice_duration // 3.5) + 4
+    needed_clips = int(voice_duration // 3.5) + 6
     with open("clips.txt", "w", encoding="utf-8") as f:
         pool = []
         if hook_clip and os.path.exists(hook_clip):
@@ -539,11 +508,25 @@ def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
     video_id = response["id"]
     print(f"Uploaded {'58s Short' if is_short else 'Main Video'} ID:", video_id)
 
-    if not is_short and thumb_file and os.path.exists(thumb_file):
+    if not is_short:
+        if thumb_file and os.path.exists(thumb_file):
+            try:
+                youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
+            except Exception as e:
+                print("Thumbnail note:", e)
+        comment_text = meta.get("pinned_comment", "Which part of this breakdown was most helpful? Comment below! 👇")
         try:
-            youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
+            youtube.commentThreads().insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "videoId": video_id,
+                        "topLevelComment": {"snippet": {"textOriginal": comment_text}}
+                    }
+                }
+            ).execute()
         except Exception as e:
-            print("Thumbnail note:", e)
+            print("Comment note:", e)
 
 if __name__ == "__main__":
     meta = generate_script()
