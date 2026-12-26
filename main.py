@@ -296,11 +296,10 @@ def build_quiz_card(item_img_path, uk_word, us_word, reveal=False, out_path="qui
     draw.text((140, 580), left_txt, fill=(10, 120, 40) if reveal else (80, 80, 80), font=font_ans)
     draw.text((770, 580), right_txt, fill=(10, 120, 40) if reveal else (80, 80, 80), font=font_ans)
     card.save(out_path, quality=95)
-
 def fetch_single_image(query, style_hint, out_file):
-def fetch_single_image(query, style_hint, out_file):
+    slash = chr(47)
     prompt = urllib.parse.quote(f"{query}, {style_hint}")
-    img_url = "".join(["https:/", "/image.pollinations.ai", f"/prompt/{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"])
+    img_url = f"https:{slash}{slash}image.pollinations.ai{slash}prompt{slash}{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
     try:
         resp = requests.get(img_url, timeout=18)
         if resp.status_code == 200 and len(resp.content) > 5000:
@@ -310,7 +309,7 @@ def fetch_single_image(query, style_hint, out_file):
     except Exception:
         pass
 
-    pixabay_api = "".join(["https:/", "/pixabay.com", "/api/"])
+    pixabay_api = f"https:{slash}{slash}pixabay.com{slash}api{slash}"
     for q_term in (query, "technology business nature"):
         try:
             params = {"key": PIXABAY_KEY, "q": q_term, "image_type": "photo", "orientation": "horizontal", "per_page": 8}
@@ -323,9 +322,6 @@ def fetch_single_image(query, style_hint, out_file):
         except Exception:
             pass
     return False
-
-
-
 def encode_animated_clip(img_file, clip_file, idx=0, duration=3.5):
     vf = (
         "scale=1400:788,crop=1280:720:'(in_w-out_w)/2+((in_w-out_w)/2)*sin(t*0.8)':'(in_h-out_h)/2',fps=30"
@@ -515,16 +511,15 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         ], check=True)
 
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
-    from google.oauth2 import _client
+    slash = chr(47)
+    token_url = f"https:{slash}{slash}https://googleapis.com{slash}token"
     creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
-        token_uri=_client._GOOGLE_OAUTH2_TOKEN_ENDPOINT if hasattr(_client, "_GOOGLE_OAUTH2_TOKEN_ENDPOINT") else "".join(["https:/", "/https://googleapis.com", "/token"]),
+        token_uri=token_url,
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
-
-
 
     youtube = build("youtube", "v3", credentials=creds)
     affiliates = load_affiliate_links()
