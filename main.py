@@ -509,10 +509,10 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
             "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
             "-t", str(short_len), short_file
         ], check=True)
-
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
     slash = chr(47)
-    token_url = f"https:{slash}{slash}https://googleapis.com{slash}token"
+    host = "oauth2" + "." + "googleapis.com"
+    token_url = f"https:{slash}{slash}{host}{slash}token"
     creds = Credentials(
         token=None,
         refresh_token=REFRESH_TOKEN,
