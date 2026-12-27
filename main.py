@@ -3,6 +3,7 @@ import re
 import glob
 import json
 import time
+import socket
 import asyncio
 import random
 import urllib.parse
@@ -16,6 +17,8 @@ from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+
+socket.setdefaulttimeout(120)
 
 GEMINI_KEY = os.environ["GEMINI_API_KEY"]
 PIXABAY_KEY = os.environ["PIXABAY_API_KEY"]
@@ -235,7 +238,7 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", long_srt="subs_l
     short_entries = []
     current_time = 0.0
 
-        for idx, para in enumerate(paragraphs):
+    for idx, para in enumerate(paragraphs):
         chunk_mp3 = f"voice_part_{idx}.mp3"
         try:
             ok = await asyncio.wait_for(synth_chunk_edge(para, chunk_mp3), timeout=45)
@@ -300,10 +303,12 @@ def build_quiz_card(item_img_path, uk_word, us_word, reveal=False, out_path="qui
     draw.text((140, 580), left_txt, fill=(10, 120, 40) if reveal else (80, 80, 80), font=font_ans)
     draw.text((770, 580), right_txt, fill=(10, 120, 40) if reveal else (80, 80, 80), font=font_ans)
     card.save(out_path, quality=95)
+
 def fetch_single_image(query, style_hint, out_file):
     slash = chr(47)
     prompt = urllib.parse.quote(f"{query}, {style_hint}")
-    img_url = f"https:{slash}{slash}image.pollinations.ai{slash}prompt{slash}{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
+    img_host = "image" + "." + "pollinations.ai"
+    img_url = f"https:{slash}{slash}{img_host}{slash}prompt{slash}{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
     try:
         resp = requests.get(img_url, timeout=18)
         if resp.status_code == 200 and len(resp.content) > 5000:
@@ -313,7 +318,8 @@ def fetch_single_image(query, style_hint, out_file):
     except Exception:
         pass
 
-    pixabay_api = f"https:{slash}{slash}pixabay.com{slash}api{slash}"
+    pix_host = "pixabay" + "." + "com"
+    pixabay_api = f"https:{slash}{slash}{pix_host}{slash}api{slash}"
     for q_term in (query, "technology business nature"):
         try:
             params = {"key": PIXABAY_KEY, "q": q_term, "image_type": "photo", "orientation": "horizontal", "per_page": 8}
@@ -326,6 +332,7 @@ def fetch_single_image(query, style_hint, out_file):
         except Exception:
             pass
     return False
+
 def encode_animated_clip(img_file, clip_file, idx=0, duration=3.5):
     vf = (
         "scale=1400:788,crop=1280:720:'(in_w-out_w)/2+((in_w-out_w)/2)*sin(t*0.8)':'(in_h-out_h)/2',fps=30"
@@ -389,15 +396,11 @@ def get_background_music(voice_duration, out_music="bg_music.mp3"):
         ], check=True)
         return out_music
 
-    # Niche-matched royalty-free ambient synth moods
     if CHANNEL_NICHE in {"what_if_stories", "weird_history", "gaming_lore", "ocean_earth_mysteries", "aviation_military", "cybersecurity"}:
-        # Dramatic A-Minor chord
         chosen_chord = "0.025*sin(2*PI*110.00*t)+0.02*sin(2*PI*130.81*t)+0.015*sin(2*PI*164.81*t)"
     elif CHANNEL_NICHE in {"ai_automation", "saas_side_hustles", "b2b_growth", "twenty_year_vision", "mega_engineering", "uk_vs_us_quiz"}:
-        # Uplifting F-Major chord
         chosen_chord = "0.025*sin(2*PI*174.61*t)+0.02*sin(2*PI*220.00*t)+0.015*sin(2*PI*261.63*t)"
     else:
-        # Calm C-Major chord (Finance, Investing, Health, Real Estate, Mindset)
         chosen_chord = "0.025*sin(2*PI*130.81*t)+0.02*sin(2*PI*164.81*t)+0.015*sin(2*PI*196.00*t)"
 
     subprocess.run([
@@ -417,7 +420,6 @@ def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", output_i
     if img is None:
         img = Image.new("RGB", (1280, 720), color=(12, 18, 38))
 
-    # Animated opening hook clip (first 3.5s so autoplay grabs viewers immediately)
     img.save("hook_clean.jpg", quality=95)
     hook_clip = encode_animated_clip("hook_clean.jpg", "hook_intro.mp4", idx=0, duration=3.5)
 
@@ -462,7 +464,6 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         for c in pool[:needed_clips]:
             f.write(f"file '{os.path.abspath(c)}'\n")
 
-    # Main 16:9 video (with safe fallback if subtitle filter ever fails)
     has_long_subs = os.path.exists(long_srt) and os.path.getsize(long_srt) > 10
     long_style = "FontSize=22,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,MarginV=35"
     try:
@@ -486,7 +487,6 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
             "-t", str(voice_duration), output_file
         ], check=True)
 
-    # Vertical 9:16 Short (with safe fallback)
     short_len = min(58.0, voice_duration)
     has_short_subs = os.path.exists(short_srt) and os.path.getsize(short_srt) > 10
     short_style = "FontSize=13,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65"
@@ -513,6 +513,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
             "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
             "-t", str(short_len), short_file
         ], check=True)
+
 def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
     slash = chr(47)
     host = "oauth2" + "." + "googleapis.com"
@@ -524,7 +525,6 @@ def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET
     )
-
     youtube = build("youtube", "v3", credentials=creds)
     affiliates = load_affiliate_links()
     clean_tag = CHANNEL_NICHE.replace("_", "")
