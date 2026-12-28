@@ -17,6 +17,7 @@ from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+from googleapiclient.errors import HttpError
 
 socket.setdefaulttimeout(120)
 
@@ -29,7 +30,14 @@ REFRESH_TOKEN = os.environ["YOUTUBE_REFRESH_TOKEN"]
 CHANNEL_NICHE = os.environ.get("CHANNEL_NICHE", "ai_automation")
 CHANNEL_STYLE = os.environ.get("CHANNEL_STYLE", "auto")
 
+TOI_MASCOT = (
+    "2D flat vector cartoon illustration, thick black outlines, vibrant saturated colors, "
+    "featuring a round white blank-faced stick-cartoon boy wearing a bright blue hoodie and dark pants, "
+    "exaggerated anime-style facial reactions, YouTube viral animation thumbnail art, no text"
+)
+
 NICHE_DESCRIPTIONS = {
+    "toi_stories": "viral second-person POV survival and what-if challenges: swapping bodies, surviving 10 years without something, secret superpowers, crush/school dilemmas, 100 days trapped",
     "ai_automation": "AI agents, Make/Zapier workflows, AI voice receptionists, replacing expensive SaaS, business automation",
     "personal_finance": "budgeting rules, saving money fast, emergency funds, high-yield savings, middle-class money traps",
     "stock_investing": "index funds, dividend snowballing, S&P 500 dollar-cost averaging, stock valuation ratios, long-term wealth",
@@ -40,7 +48,7 @@ NICHE_DESCRIPTIONS = {
     "what_if_stories": "wild hypothetical thought experiments from age 0 to 100, money challenges, human biology what-ifs",
     "weird_history": "bizarre historical survival rules, strange trench foods, forgotten ancient inventions, submarine life",
     "gaming_lore": "surviving 100 days in harsh game worlds, level 1 character challenges, secret backstories of iconic game characters",
-    "quiet_wealth_mindset": "wealth psychology, stoic habits, negotiation silence tricks, overcoming dopamine traps",
+    "quiet_wealth_mindset": "stoic rules your father never told you, things to never spend money on, silent wealth psychology, dark luxury discipline",
     "uk_vs_us_quiz": "British vs American English vocabulary quizzes, food names, car terms, everyday object differences",
     "ocean_earth_mysteries": "deep sea creatures, Mariana trench secrets, unexplained ocean sounds, extreme Earth phenomena",
     "mega_engineering": "longest underwater tunnels, giant container ships, earthquake-proof mega bridges, impossible construction",
@@ -51,6 +59,7 @@ NICHE_DESCRIPTIONS = {
 }
 
 FALLBACK_TOPICS = {
+    "toi_stories": ["What If You Swapped Bodies With Your Crush for 7 Days?"],
     "ai_automation": ["How to Automate Your Entire Business Workflow With AI Agents"],
     "personal_finance": ["The 50/30/20 Budget Rule Explained: How to Save Your First $10,000"],
     "stock_investing": ["How Dividend Snowball Investing Works (Step-by-Step Math)"],
@@ -61,7 +70,7 @@ FALLBACK_TOPICS = {
     "what_if_stories": ["What If You Earned $1 Every Second From Age 0 to Age 100?"],
     "weird_history": ["5 Bizarre Ancient Inventions That Were Ahead of Their Time"],
     "gaming_lore": ["Surviving 100 Days in a Frozen Wasteland: Full Story Breakdown"],
-    "quiet_wealth_mindset": ["7 Psychology Tricks Rich People Use to Stay Calm Under Pressure"],
+    "quiet_wealth_mindset": ["Tell Your Son to Never Spend Money on These 4 Things"],
     "uk_vs_us_quiz": ["British vs American English: 10 Everyday Objects With Different Names"],
     "ocean_earth_mysteries": ["What Happens at the Bottom of the Mariana Trench?"],
     "mega_engineering": ["How Engineers Built the World's Longest Underwater Tunnel"],
@@ -70,7 +79,10 @@ FALLBACK_TOPICS = {
     "b2b_growth": ["How B2B Agencies Land $5,000/Month Retainer Clients Without Cold Calling"],
     "twenty_year_vision": ["What the World Will Look Like in 2046: AI, Energy, and Space Cities"]
 }
+
 STYLE_PROMPTS = {
+    "toi_cartoon": TOI_MASCOT,
+    "stoic_dark": "Moody dark luxury aesthetic, shadow silhouette of man in tailored dark coat carrying shopping bags on rainy city street at night, warm amber highlights, film grain, 8k, no text",
     "3d_character": "3D Pixar clay toy render style, cute expressive stylized character, soft studio lighting, vibrant clean background, high detail, no text",
     "stick_figure": "Minimalist 2D black stick figure illustration on clean off-white paper background, bold expressive lines, subtle yellow highlight, no text",
     "2d_cartoon": "2D cartoon illustration, vibrant comic book art style, clean bold outlines, expressive characters, high contrast, YouTube art, no text",
@@ -81,16 +93,19 @@ STYLE_PROMPTS = {
 def resolve_style():
     if CHANNEL_STYLE != "auto":
         return CHANNEL_STYLE
-    if CHANNEL_NICHE in {"what_if_stories", "weird_history", "gaming_lore"}:
+    if CHANNEL_NICHE in {"toi_stories", "what_if_stories"}:
+        return "toi_cartoon"
+    if CHANNEL_NICHE == "quiet_wealth_mindset":
+        return "stoic_dark"
+    if CHANNEL_NICHE in {"weird_history", "gaming_lore"}:
         return "2d_cartoon"
-    if CHANNEL_NICHE in {"personal_finance", "credit_and_debt", "quiet_wealth_mindset"}:
+    if CHANNEL_NICHE in {"personal_finance", "credit_and_debt"}:
         return "stick_figure"
     if CHANNEL_NICHE in {"ai_automation", "saas_side_hustles", "b2b_growth", "health_longevity"}:
         return "3d_character"
     if CHANNEL_NICHE in {"aviation_military", "mega_engineering", "twenty_year_vision"}:
         return "real_figures"
     return "cinematic"
-
 def call_gemini_with_retry(prompt, as_json=False):
     client = genai.Client(api_key=GEMINI_KEY)
     config = {"response_mime_type": "application/json"} if as_json else {}
@@ -112,9 +127,9 @@ def pick_fresh_topic():
     niche_desc = NICHE_DESCRIPTIONS.get(CHANNEL_NICHE, "high-value educational insights")
     unique_seed = f"{datetime.utcnow().strftime('%Y-%m-%d-%H')}-{random.randint(1000, 99999)}"
     idea_prompt = f"""
-    You are a viral YouTube strategist. Generate 10 completely unique, never-repeated, high-CTR video topic ideas for the niche: "{CHANNEL_NICHE}" ({niche_desc}).
+    You are a viral YouTube outlier strategist. Generate 10 completely unique, high-CTR video topic ideas for: "{CHANNEL_NICHE}" ({niche_desc}).
     Randomness seed: {unique_seed}.
-    Make sure the topics are evergreen, deeply engaging, and 100% safe for YouTube monetization.
+    Model the psychological curiosity gap of 10M+ view viral outliers (extreme stakes, time challenges, hidden rules, or shocking before/after contrasts).
     Return ONLY valid JSON: {{"topics": ["Topic 1", "Topic 2", ...]}}
     """
     try:
@@ -122,77 +137,108 @@ def pick_fresh_topic():
         topics = data.get("topics", [])
         if topics:
             chosen = random.choice(topics)
-            print(f"Generated fresh topic for {CHANNEL_NICHE}: {chosen}")
+            print(f"Generated fresh outlier topic for {CHANNEL_NICHE}: {chosen}")
             return chosen
     except Exception as e:
         print(f"Topic generator fallback triggered: {e}")
     return random.choice(FALLBACK_TOPICS.get(CHANNEL_NICHE, ["Top 5 Secrets Nobody Tells You"]))
+
+def translate_metadata(title, description):
+    prompt = f"""
+    Translate this YouTube video title (keep under 90 chars, punchy & natural) and description into French (fr), Spanish (es), Portuguese (pt), and Hindi (hi).
+    Title: {title}
+    Description: {description[:450]}
+    Return ONLY valid JSON:
+    {{
+      "fr": {{"title": "...", "description": "..."}},
+      "es": {{"title": "...", "description": "..."}},
+      "pt": {{"title": "...", "description": "..."}},
+      "hi": {{"title": "...", "description": "..."}}
+    }}
+    """
+    try:
+        return json.loads(call_gemini_with_retry(prompt, as_json=True))
+    except Exception as e:
+        print("Localization fallback:", e)
+        return {}
 
 def generate_script():
     topic = pick_fresh_topic()
 
     if CHANNEL_NICHE == "uk_vs_us_quiz":
         quiz_prompt = f"""
-        Create a brand-new 10-round UK vs US English countdown quiz on: "{topic}".
-        Use 10 fresh everyday objects, foods, clothing, or household items that British and American people call different names.
+        Create a brand-new 15-round UK vs US English countdown quiz on: "{topic}".
+        Use 15 fresh everyday objects, foods, clothing, or household items that British and American people call different names.
         Return ONLY valid JSON:
         - "title": catchy title under 60 chars (e.g. "95% Fail This UK vs US Word Test!")
         - "short_title": punchy title under 45 chars ending with #Shorts
         - "thumb_text": "UK VS US TEST"
         - "thumb_query": "british american flags colorful"
         - "description": 2-sentence quiz challenge description
-        - "pinned_comment": fun question asking viewers their score out of 10
+        - "pinned_comment": fun question asking viewers their score out of 15
         - "tags": ["uk vs us", "english quiz", "trivia", "shorts"]
-        - "rounds": list of 10 objects, each with:
-          - "item_query": 2-word object name for photo search (e.g. "eggplant", "clothespin", "flashlight")
+        - "rounds": list of 15 objects, each with:
+          - "item_query": 2-word object name for photo search
           - "uk_word": British word
           - "us_word": American word
         """
         meta = json.loads(call_gemini_with_retry(quiz_prompt, as_json=True))
-        rounds = meta.get("rounds", [])
-        if not rounds:
-            rounds = [
-                {"item_query": "eggplant", "uk_word": "Aubergine", "us_word": "Eggplant"},
-                {"item_query": "clothespin", "uk_word": "Clothes Peg", "us_word": "Clothespin"},
-                {"item_query": "flashlight", "uk_word": "Torch", "us_word": "Flashlight"},
-                {"item_query": "zucchini", "uk_word": "Courgette", "us_word": "Zucchini"},
-                {"item_query": "ladybug", "uk_word": "Ladybird", "us_word": "Ladybug"}
-            ]
-            meta["rounds"] = rounds
+        rounds = meta.get("rounds", []) or [
+            {"item_query": "eggplant", "uk_word": "Aubergine", "us_word": "Eggplant"},
+            {"item_query": "clothespin", "uk_word": "Clothes Peg", "us_word": "Clothespin"},
+            {"item_query": "flashlight", "uk_word": "Torch", "us_word": "Flashlight"},
+            {"item_query": "zucchini", "uk_word": "Courgette", "us_word": "Zucchini"},
+            {"item_query": "ladybug", "uk_word": "Ladybird", "us_word": "Ladybug"}
+        ]
+        meta["rounds"] = rounds
         narration_parts = ["Can you guess both the British and American names before the 3 second timer runs out? Let's test your brain!"]
         for i, r in enumerate(rounds, 1):
             narration_parts.append(f"Round {i}. What is this called in the UK versus the US? Three, two, one! In the UK it's {r['uk_word']}, and in the US it's {r['us_word']}.")
-        narration_parts.append("Comment your score out of 10 below and subscribe for daily brain challenges!")
+        narration_parts.append("Comment your score out of 15 below and watch our next brain challenge on screen right now!")
         meta["narration"] = "\n".join(narration_parts)
         meta["search_queries"] = [r["item_query"] for r in rounds]
         return meta
 
+    is_story_niche = CHANNEL_NICHE in {"toi_stories", "what_if_stories", "weird_history", "gaming_lore"}
+    scene_count = 42 if is_story_niche else 32
+
     meta_prompt = f"""
     Create viral, high-CTR YouTube metadata for: "{topic}" (Niche: {CHANNEL_NICHE}).
     Return ONLY valid JSON with keys:
-    - "title": high-curiosity catchy title under 62 chars using power words (Secret, Mistake, Truth, Exposed, Exact)
+    - "title": high-curiosity catchy title under 62 chars (for story niches, start with "What If You..." or "In This City...")
     - "short_title": scroll-stopping 45-char vertical Short title ending with #Shorts
-    - "thumb_text": 3 bold uppercase curiosity words for thumbnail (e.g. "STOP DOING THIS" or "THE HIDDEN TRUTH")
-    - "thumb_query": 3-word vivid visual scene description for thumbnail and opening hook frame
-    - "description": 3-sentence engaging summary with timestamps (0:00 Hook, 0:45 Key Breakdown, 4:30 Action Plan)
+    - "thumb_text": 2 to 3 bold uppercase curiosity words for thumbnail (e.g. "NO PUNISHMENT?" or "NEVER BUY THIS")
+    - "thumb_query": 6-word dramatic before-vs-after or shocked reaction visual scene description for thumbnail
+    - "description": 3-sentence engaging summary with timestamps (0:00 Hook, 1:30 Escalation, 5:00 Turning Point, 8:00 Final Twist)
     - "pinned_comment": 1 engaging question related to the video to spark viewer comments
-    - "tags": list of 12 high-RPM SEO tags
-    - "search_queries": list of 20 distinct 3-word visual scene prompts matching every single beat of the video
+    - "tags": list of 15 high-RPM SEO tags
+    - "search_queries": list of {scene_count} distinct 5-word visual scene prompts showing chronological action beats
     """
     meta = json.loads(call_gemini_with_retry(meta_prompt, as_json=True))
 
-    script_prompt = f"""
-    Write a captivating, fast-paced 4-minute spoken YouTube script (~650 words) titled: "{meta['title']}".
-    Rules:
-    - Start with an irresistible 15-second pattern-interrupt hook (a shocking fact, bold question, or immediate promise).
-    - Deliver 4 clear, high-value sections in punchy, conversational English. Keep sentences short and rhythmic.
-    - Separate each section into its own paragraph.
-    - End with a strong takeaway and 2 sentences inviting viewers to grab the free resources at the top of the description and subscribe.
-    - Output ONLY plain spoken narration text (no titles, no markdown, no stage directions, no asterisks).
-    """
+    if is_story_niche:
+        script_prompt = f"""
+        Write an addictive, high-retention 8.5-minute second-person ("You") story script (~1,350 words) titled: "{meta['title']}".
+        Rules:
+        - 0:00 to 0:25 Pattern-Interrupt Hook: Drop the viewer straight into the extreme situation on Day 1, show an immediate shock, and open a massive curiosity loop ("Wait until you see what happens when Year 5 hits...").
+        - Divide the story into 6 escalating chapters (Day 1, Week 1, Month 1, Year 1, Year 5, The Final Twist) with vivid sensory details, humor, and fast pacing so viewers never click off.
+        - Re-hook the viewer every 90 seconds with a sudden twist or stakes escalation.
+        - Separate each paragraph cleanly with a newline.
+        - Final 3 sentences (Binge-Loop Ending): Do NOT say "thanks for watching." Instead, end with a jaw-dropping cliffhanger that connects straight into the next crazy scenario on this channel ("If surviving this was brutal, wait until you see what happens when you can't sleep for 30 days—click the video on your screen right now!").
+        - Output ONLY plain spoken narration text (no chapter titles, no markdown, no stage directions).
+        """
+    else:
+        script_prompt = f"""
+        Write a captivating, high-retention 8.5-minute spoken YouTube script (~1,300 words) titled: "{meta['title']}".
+        Rules:
+        - 0:00 to 0:25 Pattern-Interrupt Hook: Open with a shocking statistic, a costly mistake most people make, and a clear promise of what they will master by the end.
+        - Deliver 5 deep, actionable sections with concrete numbers, real-world examples, and mini-cliffhangers between sections so viewers watch past the 8-minute mark.
+        - Keep sentences punchy, conversational, and rhythmic. Separate each paragraph with a newline.
+        - Final 3 sentences (Binge-Loop Ending): End with an urgent next step—tell viewers to grab the free tools at the top of the description and click the next breakdown on screen right now to double their results.
+        - Output ONLY plain spoken narration text (no headers, no markdown, no stage directions).
+        """
     meta["narration"] = call_gemini_with_retry(script_prompt, as_json=False).strip()
     return meta
-
 def load_affiliate_links():
     if os.path.exists("links.json"):
         with open("links.json", "r", encoding="utf-8") as f:
@@ -204,6 +250,7 @@ def load_affiliate_links():
         lines.append("\nDisclosure: Some links above are affiliate links; I may earn a commission at no extra cost to you.")
         return "\n".join(lines)
     return ""
+
 def get_audio_duration(audio_file):
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_file],
@@ -219,11 +266,15 @@ def format_srt_time(seconds):
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{millis:03d}"
 
 async def synth_chunk_edge(text_chunk, out_mp3):
-    voices = ["en-US-AndrewNeural", "en-US-BrianNeural", "en-US-GuyNeural", "en-US-ChristopherNeural"]
+    voices = (
+        ["en-US-BrianNeural", "en-US-AndrewNeural"]
+        if CHANNEL_NICHE in {"toi_stories", "what_if_stories", "gaming_lore"}
+        else ["en-US-AndrewNeural", "en-US-ChristopherNeural", "en-US-GuyNeural"]
+    )
     for attempt in range(5):
         voice = voices[attempt % len(voices)]
         try:
-            communicate = edge_tts.Communicate(text_chunk, voice, rate="+6%")
+            communicate = edge_tts.Communicate(text_chunk, voice, rate="+7%")
             await communicate.save(out_mp3)
             if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 500:
                 return True
@@ -276,7 +327,6 @@ async def make_voiceover_and_subs(text, audio_file="voice.mp3", long_srt="subs_l
         f.write("\n".join(long_entries))
     with open(short_srt, "w", encoding="utf-8") as f:
         f.write("\n".join(short_entries))
-
 def build_quiz_card(item_img_path, uk_word, us_word, reveal=False, out_path="quiz_card.jpg"):
     card = Image.new("RGB", (1280, 720), (245, 240, 225))
     draw = ImageDraw.Draw(card)
@@ -333,11 +383,11 @@ def fetch_single_image(query, style_hint, out_file):
             pass
     return False
 
-def encode_animated_clip(img_file, clip_file, idx=0, duration=3.5):
+def encode_animated_clip(img_file, clip_file, idx=0, duration=4.0):
     vf = (
-        "scale=1400:788,crop=1280:720:'(in_w-out_w)/2+((in_w-out_w)/2)*sin(t*0.8)':'(in_h-out_h)/2',fps=30"
+        "scale=1420:800,crop=1280:720:'(in_w-out_w)/2+((in_w-out_w)/2)*sin(t*0.9)':'(in_h-out_h)/2',fps=30"
         if idx % 2 == 0 else
-        "scale=1400:788,crop=1280:720:'(in_w-out_w)/2':'(in_h-out_h)/2+((in_h-out_h)/2)*cos(t*0.8)',fps=30"
+        "scale=1420:800,crop=1280:720:'(in_w-out_w)/2':'(in_h-out_h)/2+((in_h-out_h)/2)*cos(t*0.9)',fps=30"
     )
     subprocess.run([
         "ffmpeg", "-y", "-loop", "1", "-i", img_file,
@@ -352,7 +402,7 @@ def _download_and_encode_scene(args):
     img_file = f"scene_img_{idx}.jpg"
     clip_file = f"scene_clip_{idx}.mp4"
     if fetch_single_image(q, style_hint, img_file):
-        encode_animated_clip(img_file, clip_file, idx=idx, duration=3.5)
+        encode_animated_clip(img_file, clip_file, idx=idx, duration=4.0)
         return idx, clip_file
     return idx, None
 
@@ -375,7 +425,7 @@ def gather_visuals(meta):
     queries = meta.get("search_queries", [])
     tasks = [(idx, q, style_hint) for idx, q in enumerate(queries)]
     results = []
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=5) as executor:
         for idx, clip_path in executor.map(_download_and_encode_scene, tasks):
             if clip_path:
                 results.append((idx, clip_path))
@@ -387,26 +437,35 @@ def gather_visuals(meta):
         fallback.save("fallback.jpg")
         clips.append(encode_animated_clip("fallback.jpg", "fallback.mp4", idx=0, duration=4.0))
     return clips
-def get_background_music(voice_duration, out_music="bg_music.mp3"):
+
+def get_background_music_with_sfx(voice_duration, out_music="bg_music.mp3"):
     local_music = glob.glob("music/*.mp3")
+    base_track = "base_bg.mp3"
     if local_music:
         subprocess.run([
             "ffmpeg", "-y", "-stream_loop", "-1", "-i", random.choice(local_music),
-            "-t", str(voice_duration + 2), "-c:a", "libmp3lame", "-q:a", "4", out_music
+            "-t", str(voice_duration + 2), "-c:a", "libmp3lame", "-q:a", "4", base_track
         ], check=True)
-        return out_music
-
-    if CHANNEL_NICHE in {"what_if_stories", "weird_history", "gaming_lore", "ocean_earth_mysteries", "aviation_military", "cybersecurity"}:
-        chosen_chord = "0.025*sin(2*PI*110.00*t)+0.02*sin(2*PI*130.81*t)+0.015*sin(2*PI*164.81*t)"
-    elif CHANNEL_NICHE in {"ai_automation", "saas_side_hustles", "b2b_growth", "twenty_year_vision", "mega_engineering", "uk_vs_us_quiz"}:
-        chosen_chord = "0.025*sin(2*PI*174.61*t)+0.02*sin(2*PI*220.00*t)+0.015*sin(2*PI*261.63*t)"
     else:
-        chosen_chord = "0.025*sin(2*PI*130.81*t)+0.02*sin(2*PI*164.81*t)+0.015*sin(2*PI*196.00*t)"
+        if CHANNEL_NICHE in {"toi_stories", "what_if_stories", "weird_history", "gaming_lore", "ocean_earth_mysteries", "aviation_military", "cybersecurity"}:
+            chosen_chord = "0.025*sin(2*PI*110.00*t)+0.02*sin(2*PI*130.81*t)+0.015*sin(2*PI*164.81*t)"
+        elif CHANNEL_NICHE in {"ai_automation", "saas_side_hustles", "b2b_growth", "twenty_year_vision", "mega_engineering", "uk_vs_us_quiz"}:
+            chosen_chord = "0.025*sin(2*PI*174.61*t)+0.02*sin(2*PI*220.00*t)+0.015*sin(2*PI*261.63*t)"
+        else:
+            chosen_chord = "0.025*sin(2*PI*130.81*t)+0.02*sin(2*PI*164.81*t)+0.015*sin(2*PI*196.00*t)"
 
+        subprocess.run([
+            "ffmpeg", "-y", "-f", "lavfi",
+            "-i", f"aevalsrc={chosen_chord}:d={voice_duration + 2}",
+            "-af", "lowpass=f=360,aecho=0.8:0.88:60:0.4", base_track
+        ], check=True)
+
+    # Synthesize subtle scene-transition whoosh pulse every 8 seconds for retention & monetization safety
     subprocess.run([
-        "ffmpeg", "-y", "-f", "lavfi",
-        "-i", f"aevalsrc={chosen_chord}:d={voice_duration + 2}",
-        "-af", "lowpass=f=360,aecho=0.8:0.88:60:0.4", out_music
+        "ffmpeg", "-y", "-i", base_track,
+        "-f", "lavfi", "-i", f"anoisesrc=c=pink:r=44100:a=0.06:d={voice_duration + 2}",
+        "-filter_complex", "[1:a]volume='if(lt(mod(t,8),0.22),sin(PI*mod(t,8)/0.22),0)':eval=frame,bandpass=f=900:width_type=h:w=600[sfx];[0:a][sfx]amix=inputs=2:duration=first[out]",
+        "-map", "[out]", "-c:a", "libmp3lame", "-q:a", "4", out_music
     ], check=True)
     return out_music
 
@@ -415,8 +474,8 @@ def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", output_i
     img = None
     if fetch_single_image(thumb_query, style_hint, "thumb_bg.jpg"):
         img = Image.open("thumb_bg.jpg").convert("RGB").resize((1280, 720))
-        img = ImageEnhance.Brightness(img).enhance(0.72)
-        img = ImageEnhance.Contrast(img).enhance(1.28)
+        img = ImageEnhance.Brightness(img).enhance(0.82)
+        img = ImageEnhance.Contrast(img).enhance(1.32)
     if img is None:
         img = Image.new("RGB", (1280, 720), color=(12, 18, 38))
 
@@ -425,40 +484,37 @@ def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", output_i
 
     draw = ImageDraw.Draw(img)
     draw.rectangle([20, 20, 1260, 700], outline=(255, 220, 0), width=12)
-    draw.rectangle([60, 560, 440, 640], fill=(255, 35, 75))
 
     try:
-        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 115)
-        font_badge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 40)
+        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 122)
     except Exception:
-        font_big = font_badge = ImageFont.load_default()
+        font_big = ImageFont.load_default()
 
-    draw.text((88, 574), "WATCH THIS", fill=(255, 255, 255), font=font_badge)
     words = thumb_text.upper().split()
     lines = [" ".join(words[:2]), " ".join(words[2:4])] if len(words) > 2 else [" ".join(words)]
-    y = 130
+    y = 95
     for idx, line in enumerate(lines):
         fill_color = (255, 235, 0) if idx == 0 else (255, 255, 255)
-        for dx in (-7, 0, 7):
-            for dy in (-7, 0, 7):
-                draw.text((85 + dx, y + dy), line, fill=(0, 0, 0), font=font_big)
-        draw.text((85, y), line, fill=fill_color, font=font_big)
-        y += 148
+        for dx in (-8, 0, 8):
+            for dy in (-8, 0, 8):
+                draw.text((75 + dx, y + dy), line, fill=(0, 0, 0), font=font_big)
+        draw.text((75, y), line, fill=fill_color, font=font_big)
+        y += 145
     img.save(output_img, quality=95)
     return hook_clip
-
 def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
     voice_duration = get_audio_duration(audio_file)
-    bg_music = get_background_music(voice_duration)
+    bg_music = get_background_music_with_sfx(voice_duration)
 
-    needed_clips = int(voice_duration // 3.5) + 6
+    needed_clips = int(voice_duration // 4.0) + 6
     with open("clips.txt", "w", encoding="utf-8") as f:
         pool = []
         if hook_clip and os.path.exists(hook_clip):
             pool.append(hook_clip)
+        keep_chronological = CHANNEL_NICHE in {"uk_vs_us_quiz", "toi_stories", "what_if_stories", "gaming_lore"}
         while len(pool) < needed_clips:
             batch = list(clip_files)
-            if CHANNEL_NICHE != "uk_vs_us_quiz":
+            if not keep_chronological:
                 random.shuffle(batch)
             pool.extend(batch)
         for c in pool[:needed_clips]:
@@ -470,7 +526,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         cmd_long = [
             "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
             "-i", audio_file, "-i", bg_music,
-            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]"
         ]
         if has_long_subs:
@@ -481,7 +537,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         subprocess.run([
             "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
             "-i", audio_file, "-i", bg_music,
-            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
             "-t", str(voice_duration), output_file
@@ -489,7 +545,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
 
     short_len = min(58.0, voice_duration)
     has_short_subs = os.path.exists(short_srt) and os.path.getsize(short_srt) > 10
-    short_style = "FontSize=13,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65"
+    short_style = "FontSize=15,Bold=1,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=65"
     try:
         vf_short = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
         if has_short_subs:
@@ -497,7 +553,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         subprocess.run([
             "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
             "-i", audio_file, "-i", bg_music,
-            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-vf", vf_short,
             "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
@@ -507,7 +563,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         subprocess.run([
             "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
             "-i", audio_file, "-i", bg_music,
-            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
+            "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
             "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
@@ -531,19 +587,35 @@ def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
 
     if is_short:
         title = meta.get("short_title", meta["title"][:55] + " #Shorts")[:95]
-        full_description = f"{affiliates}\n\nWatch the full breakdown on our channel!\n#Shorts #{clean_tag} #Viral"
+        full_description = f"{affiliates}\n\nWatch the full story on our channel!\n#Shorts #{clean_tag} #Viral"
     else:
         title = meta["title"][:95]
-        full_description = f"{affiliates}\n\n{meta['description']}\n\nSubscribe for daily insights!\n#{clean_tag} #2027"
+        full_description = f"{affiliates}\n\n{meta['description']}\n\nSubscribe for daily stories!\n#{clean_tag} #2027"
 
     body = {
         "snippet": {
-            "title": title, "description": full_description, "tags": meta["tags"],
-            "categoryId": "22" if CHANNEL_NICHE in {"what_if_stories", "weird_history", "gaming_lore", "uk_vs_us_quiz"} else "28"
+            "title": title,
+            "description": full_description,
+            "tags": meta["tags"],
+            "defaultLanguage": "en",
+            "defaultAudioLanguage": "en",
+            "categoryId": "22" if CHANNEL_NICHE in {"toi_stories", "what_if_stories", "weird_history", "gaming_lore", "uk_vs_us_quiz"} else "28"
         },
         "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
     }
-    response = youtube.videos().insert(part="snippet,status", body=body, media_body=MediaFileUpload(video_file, chunksize=-1, resumable=True)).execute()
+
+    try:
+        response = youtube.videos().insert(
+            part="snippet,status",
+            body=body,
+            media_body=MediaFileUpload(video_file, chunksize=-1, resumable=True)
+        ).execute()
+    except HttpError as e:
+        if "uploadLimitExceeded" in str(e):
+            print(f"Daily upload limit reached for {CHANNEL_NICHE} ({'Short' if is_short else 'Main'}). Skipping cleanly.")
+            return
+        raise
+
     video_id = response["id"]
     print(f"Uploaded {'58s Short' if is_short else 'Main Video'} ID:", video_id)
 
@@ -553,7 +625,19 @@ def upload_to_youtube(video_file, thumb_file, meta, is_short=False):
                 youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_file)).execute()
             except Exception as e:
                 print("Thumbnail note:", e)
-        comment_text = meta.get("pinned_comment", "Which part of this breakdown was most helpful? Comment below! 👇")
+
+        localizations = translate_metadata(title, meta["description"])
+        if localizations:
+            try:
+                youtube.videos().update(
+                    part="localizations",
+                    body={"id": video_id, "localizations": localizations}
+                ).execute()
+                print("Added FR/ES/PT/HI localizations for Auto-Dubbing!")
+            except Exception as e:
+                print("Localization note:", e)
+
+        comment_text = meta.get("pinned_comment", "Which part surprised you most? Comment below! 👇")
         try:
             youtube.commentThreads().insert(
                 part="snippet",
