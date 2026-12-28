@@ -15,7 +15,7 @@ on:
 jobs:
   publish_videos:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -88,9 +88,10 @@ jobs:
             token_secret: "YT_REFRESH_15"
 
           # --- BATCH 4 (19:00 UTC / 10:00 PM EAT) ---
+          # Channel 16 replaced duplicate ai_automation with toi_stories!
           - id: "16"
             batch: "0 19 * * *"
-            niche: "ai_automation"
+            niche: "toi_stories"
             token_secret: "YT_REFRESH_16"
           - id: "17"
             batch: "0 19 * * *"
@@ -119,6 +120,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: Install FFmpeg & Fonts
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
