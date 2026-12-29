@@ -1,3 +1,6 @@
+import static_ffmpeg
+static_ffmpeg.add_paths()
+
 import os
 import re
 import glob
@@ -89,6 +92,8 @@ STYLE_PROMPTS = {
     "real_figures": "Editorial documentary photography, dramatic lighting, ultra-realistic newsroom aesthetic, shallow depth of field, no text"
 }
 
+CARTOON_NICHES = {"toi_stories", "what_if_stories", "weird_history", "gaming_lore", "personal_finance", "credit_and_debt"}
+
 def resolve_style():
     if CHANNEL_STYLE != "auto":
         return CHANNEL_STYLE
@@ -133,6 +138,13 @@ def fetch_channel_identity(youtube):
     except Exception as e:
         print(f"[DIAGNOSTIC] Could not read channel identity: {e}")
     return "Channel", "@unknown", ""
+def as_clean_str(val, default=""):
+    if isinstance(val, list):
+        return " ".join(str(x) for x in val if x).strip() or default
+    if val is None:
+        return default
+    return str(val).strip() or default
+
 def call_gemini_with_retry(prompt, as_json=False):
     client = genai.Client(api_key=GEMINI_KEY)
     config = {"response_mime_type": "application/json"} if as_json else {}
@@ -164,7 +176,7 @@ def pick_fresh_topic(channel_name="", channel_desc=""):
         data = json.loads(call_gemini_with_retry(idea_prompt, as_json=True))
         topics = data.get("topics", [])
         if topics:
-            chosen = random.choice(topics)
+            chosen = as_clean_str(random.choice(topics))
             print(f"Selected topic for {channel_name or CHANNEL_NICHE}: {chosen}")
             return chosen
     except Exception as e:
@@ -198,13 +210,13 @@ def generate_script(channel_name="", channel_desc=""):
         Create a brand-new 10-round UK vs US English countdown quiz for "{channel_name or 'Word Battle'}" on: "{topic}".
         Use 10 clear, recognizable everyday foods, objects, or clothing that British and American people call different names.
         Return ONLY valid JSON:
-        - "title": catchy title under 60 chars (e.g. "95% Fail This UK vs US Word Battle!")
-        - "short_title": punchy title under 45 chars ending with #Shorts
-        - "thumb_text": "UK VS US BATTLE"
-        - "hook_banner": "95% FAIL ROUND 7!"
-        - "thumb_query": "british american flags colorful split"
-        - "description": 2-sentence quiz challenge description
-        - "pinned_comment": fun question asking viewers their score out of 10
+        - "title": string catchy title under 60 chars (e.g. "95% Fail This UK vs US Word Battle!")
+        - "short_title": string punchy title under 45 chars ending with #Shorts
+        - "thumb_text": string "UK VS US BATTLE"
+        - "hook_banner": string "95% FAIL ROUND 7!"
+        - "thumb_query": string "british american flags colorful split"
+        - "description": string 2-sentence quiz challenge description
+        - "pinned_comment": string fun question asking viewers their score out of 10
         - "tags": ["uk vs us", "word battle", "english quiz", "trivia", "shorts"]
         - "rounds": list of 10 objects, each with:
           - "item_query": simple 1 or 2-word object name for photo lookup (e.g. "eggplant", "flashlight", "zucchini", "sweater")
@@ -220,6 +232,12 @@ def generate_script(channel_name="", channel_desc=""):
             {"item_query": "ladybug", "uk_word": "Ladybird", "us_word": "Ladybug"}
         ]
         meta["rounds"] = rounds
+        meta["title"] = as_clean_str(meta.get("title"), "95% Fail This UK vs US Word Battle!")
+        meta["short_title"] = as_clean_str(meta.get("short_title"), "UK vs US Word Battle! #Shorts")
+        meta["thumb_text"] = as_clean_str(meta.get("thumb_text"), "UK VS US BATTLE")
+        meta["hook_banner"] = as_clean_str(meta.get("hook_banner"), "95% FAIL ROUND 7!")
+        meta["thumb_query"] = as_clean_str(meta.get("thumb_query"), "british american flags colorful")
+        meta["description"] = as_clean_str(meta.get("description"), "Test your British vs American English vocabulary!")
         meta["narration"] = "UK vs US Word Battle Quiz"
         meta["search_queries"] = [r["item_query"] for r in rounds]
         return meta
@@ -229,18 +247,25 @@ def generate_script(channel_name="", channel_desc=""):
 
     meta_prompt = f"""
     Create viral, scroll-stopping YouTube metadata for "{channel_name or CHANNEL_NICHE}" on: "{topic}".
-    Return ONLY valid JSON with keys:
-    - "title": high-curiosity catchy title under 62 chars (for story niches, start with "What If You..." or "In This City...")
-    - "short_title": scroll-stopping 45-char vertical Short title ending with #Shorts
-    - "thumb_text": 2 to 3 bold uppercase curiosity words for thumbnail (e.g. "YES, BOSS!" or "1000 LBS LATER")
-    - "hook_banner": 4-word shocking scroll-stopper banner shown on screen at 0:00 (e.g. "NEVER DO THIS AT 3AM" or "DAY 1 VS YEAR 10")
-    - "thumb_query": 6-word dramatic cartoon/visual action scene for thumbnail with shocked character expression
-    - "description": 3-sentence engaging summary with timestamps (0:00 Hook, 1:30 Escalation, 5:00 Turning Point, 8:00 Final Twist)
-    - "pinned_comment": 1 engaging question related to the video to spark viewer comments
-    - "tags": list of 15 high-RPM SEO tags
-    - "search_queries": list of {scene_count} distinct 5-word visual scene prompts showing chronological action beats
+    Return ONLY valid JSON where every text field is a plain string (not a list):
+    - "title": high-curiosity catchy string under 62 chars
+    - "short_title": scroll-stopping 45-char vertical Short string ending with #Shorts
+    - "thumb_text": 2 to 3 bold uppercase curiosity words as a single string (e.g. "YES, BOSS!" or "1000 LBS LATER")
+    - "hook_banner": 4-word shocking scroll-stopper string shown at 0:00 (e.g. "NEVER DO THIS AT 3AM")
+    - "thumb_query": 6-word dramatic cartoon/visual action scene string for thumbnail
+    - "description": 3-sentence engaging summary string with timestamps (0:00 Hook, 1:30 Escalation, 5:00 Turning Point, 8:00 Final Twist)
+    - "pinned_comment": 1 engaging question string to spark viewer comments
+    - "tags": list of 15 high-RPM SEO tag strings
+    - "search_queries": list of {scene_count} distinct 5-word visual scene prompt strings showing chronological action beats
     """
     meta = json.loads(call_gemini_with_retry(meta_prompt, as_json=True))
+    meta["title"] = as_clean_str(meta.get("title"), topic)
+    meta["short_title"] = as_clean_str(meta.get("short_title"), meta["title"][:45] + " #Shorts")
+    meta["thumb_text"] = as_clean_str(meta.get("thumb_text"), "THE HIDDEN TRUTH")
+    meta["hook_banner"] = as_clean_str(meta.get("hook_banner"), "WAIT FOR THE END")
+    meta["thumb_query"] = as_clean_str(meta.get("thumb_query"), "dramatic shocked cartoon reaction")
+    meta["description"] = as_clean_str(meta.get("description"), topic)
+    meta["pinned_comment"] = as_clean_str(meta.get("pinned_comment"), "What do you think? Comment below!")
 
     if is_story_niche:
         script_prompt = f"""
@@ -357,27 +382,45 @@ def fetch_single_image(query, style_hint, out_file):
     slash = chr(47)
     prompt = urllib.parse.quote(f"{query}, {style_hint}")
     img_host = "image" + "." + "pollinations.ai"
-    img_url = f"https:{slash}{slash}{img_host}{slash}prompt{slash}{prompt}?width=1280&height=720&seed={random.randint(1,999999)}&nologo=true"
-    try:
-        resp = requests.get(img_url, timeout=18)
-        if resp.status_code == 200 and len(resp.content) > 5000:
-            with open(out_file, "wb") as f:
-                f.write(resp.content)
-            return True
-    except Exception:
-        pass
 
+    for attempt in range(3):
+        seed = random.randint(1, 999999)
+        img_url = f"https:{slash}{slash}{img_host}{slash}prompt{slash}{prompt}?width=1280&height=720&seed={seed}&model=flux&nologo=true"
+        try:
+            resp = requests.get(img_url, timeout=25)
+            if resp.status_code == 200 and len(resp.content) > 8000:
+                with open(out_file, "wb") as f:
+                    f.write(resp.content)
+                return True
+        except Exception:
+            pass
+        time.sleep(2 + attempt * 2)
+
+    # Strictly use vector/illustration search on Pixabay for cartoon niches so real people NEVER appear in TOI videos
     pix_host = "pixabay" + "." + "com"
     pixabay_api = f"https:{slash}{slash}{pix_host}{slash}api{slash}"
-    for q_term in (query, "technology business nature"):
+    is_cartoon = CHANNEL_NICHE in CARTOON_NICHES
+    img_type = "illustration" if is_cartoon else "photo"
+    fallback_q = "cartoon character funny" if is_cartoon else "technology business nature"
+
+    for q_term in (query, fallback_q):
         try:
-            params = {"key": PIXABAY_KEY, "q": q_term, "image_type": "photo", "orientation": "horizontal", "per_page": 8}
-            hits = requests.get(pixabay_api, params=params, timeout=10).json().get("hits", [])
+            params = {
+                "key": PIXABAY_KEY,
+                "q": q_term,
+                "image_type": img_type,
+                "orientation": "horizontal",
+                "safesearch": "true",
+                "per_page": 10
+            }
+            hits = requests.get(pixabay_api, params=params, timeout=12).json().get("hits", [])
             if hits:
                 chosen = random.choice(hits)
-                with open(out_file, "wb") as f:
-                    f.write(requests.get(chosen["largeImageURL"], timeout=12).content)
-                return True
+                img_bytes = requests.get(chosen["largeImageURL"], timeout=15).content
+                if len(img_bytes) > 6000:
+                    with open(out_file, "wb") as f:
+                        f.write(img_bytes)
+                    return True
         except Exception:
             pass
     return False
@@ -416,7 +459,7 @@ def encode_animated_clip(img_file, clip_file, idx=0, duration=4.0):
     subprocess.run([
         "ffmpeg", "-y", "-loop", "1", "-i", img_file,
         "-vf", vf,
-        "-t", str(duration), "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+        "-t", str(duration), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
         clip_file
     ], check=True)
     return clip_file
@@ -435,7 +478,7 @@ def gather_visuals(meta):
     queries = meta.get("search_queries", [])
     tasks = [(idx, q, style_hint) for idx, q in enumerate(queries)]
     results = []
-    with ThreadPoolExecutor(max_workers=6) as executor:
+    with ThreadPoolExecutor(max_workers=3) as executor:
         for idx, clip_path in executor.map(_download_and_encode_scene, tasks):
             if clip_path:
                 results.append((idx, clip_path))
@@ -472,7 +515,6 @@ def get_background_music_with_sfx(voice_duration, out_music="bg_music.mp3"):
             "-af", "lowpass=f=360,aecho=0.8:0.88:60:0.4", base_track
         ], check=True)
 
-    # Opening 0.0s bass-drop impact + every 8s transition whoosh so viewers stop scrolling immediately
     subprocess.run([
         "ffmpeg", "-y", "-i", base_track,
         "-f", "lavfi", "-i", f"anoisesrc=c=pink:r=44100:a=0.07:d={voice_duration + 2}",
@@ -483,21 +525,24 @@ def get_background_music_with_sfx(voice_duration, out_music="bg_music.mp3"):
     return out_music
 
 def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", hook_banner="WAIT FOR THE END", output_img="thumb.jpg"):
+    thumb_text = as_clean_str(thumb_text, "THE HIDDEN TRUTH")
+    thumb_query = as_clean_str(thumb_query, "dramatic scene")
+    hook_banner = as_clean_str(hook_banner, "WAIT FOR THE END")
+
     style_hint = STYLE_PROMPTS.get(resolve_style(), STYLE_PROMPTS["cinematic"])
     base_img = None
     if fetch_single_image(thumb_query, style_hint, "thumb_bg.jpg"):
         base_img = Image.open("thumb_bg.jpg").convert("RGB").resize((1280, 720))
-        base_img = ImageEnhance.Brightness(base_img).enhance(0.88 if CHANNEL_NICHE == "toi_stories" else 0.80)
-        base_img = ImageEnhance.Contrast(base_img).enhance(1.32)
+        base_img = ImageEnhance.Brightness(base_img).enhance(0.90 if CHANNEL_NICHE in CARTOON_NICHES else 0.80)
+        base_img = ImageEnhance.Contrast(base_img).enhance(1.30)
     if base_img is None:
         base_img = Image.new("RGB", (1280, 720), color=(12, 18, 38))
 
-    # Build 0:00 Scroll-Stopper Opening Frame with bold top banner
     hook_img = base_img.copy()
     hdraw = ImageDraw.Draw(hook_img)
-    hdraw.rectangle([180, 36, 1100, 128], fill=(225, 25, 45), outline=(255, 235, 0), width=6)
+    hdraw.rectangle([160, 34, 1120, 128], fill=(225, 25, 45), outline=(255, 235, 0), width=6)
     try:
-        font_hook = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 54)
+        font_hook = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 52)
     except Exception:
         font_hook = ImageFont.load_default()
     bbox = hdraw.textbbox((0, 0), hook_banner.upper(), font=font_hook)
@@ -506,14 +551,13 @@ def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", hook_ban
     hook_img.save("hook_clean.jpg", quality=95)
     hook_clip = encode_animated_clip("hook_clean.jpg", "hook_intro.mp4", idx=0, duration=3.5)
 
-    # Build High-CTR Thumbnail
     img = base_img.copy()
     draw = ImageDraw.Draw(img)
     border_col = (255, 215, 0) if CHANNEL_NICHE != "toi_stories" else (255, 65, 55)
     draw.rectangle([16, 16, 1264, 704], outline=border_col, width=14)
 
     try:
-        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 124)
+        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 122)
     except Exception:
         font_big = ImageFont.load_default()
 
@@ -529,12 +573,10 @@ def create_thumbnail_and_hook(thumb_text, thumb_query="dramatic scene", hook_ban
         y += 142
     img.save(output_img, quality=95)
     return hook_clip
-def render_quiz_frame(item_img_path, uk_word, us_word, round_num, total_rounds, countdown_num=0, progress=1.0, reveal=False, out_path="frame.jpg"):
-    card = Image.new("RGB", (1280, 720), (246, 241, 227))
+def render_quiz_frame(item_img_path, uk_word, us_word, round_num, total_rounds, countdown_num=0, progress=1.0, reveal=False, vertical=False, out_path="frame.jpg"):
+    W, H = (1080, 1920) if vertical else (1280, 720)
+    card = Image.new("RGB", (W, H), (246, 241, 227))
     draw = ImageDraw.Draw(card)
-    for x in range(0, 1280, 160):
-        draw.rectangle([x, 0, x + 80, 720], fill=(236, 229, 210))
-    draw.line([(640, 0), (640, 720)], fill=(185, 175, 155), width=6)
 
     def draw_centered(text, center_x, center_y, max_w, base_size, color):
         size = base_size
@@ -552,140 +594,165 @@ def render_quiz_frame(item_img_path, uk_word, us_word, round_num, total_rounds, 
         w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
         draw.text((center_x - w // 2, center_y - h // 2), text, fill=color, font=font)
 
-    draw.rounded_rectangle([530, 18, 750, 66], radius=20, fill=(25, 35, 65))
-    draw_centered(f"ROUND {round_num}/{total_rounds}", 640, 42, 190, 26, (255, 230, 0))
-    draw_centered("UK ENGLISH", 290, 80, 480, 46, (20, 40, 110))
-    draw_centered("US ENGLISH", 990, 80, 480, 46, (165, 25, 35))
+    if vertical:
+        draw.rounded_rectangle([340, 120, 740, 195], radius=25, fill=(25, 35, 65))
+        draw_centered(f"ROUND {round_num}/{total_rounds}", 540, 158, 360, 38, (255, 230, 0))
+        draw_centered("UK vs US WORD BATTLE", 540, 260, 960, 56, (20, 40, 110))
 
-    if os.path.exists(item_img_path):
-        item = Image.open(item_img_path).convert("RGB").resize((330, 330))
-        card.paste(item, (475, 145))
-    else:
-        draw.rectangle([475, 145, 805, 475], fill=(220, 220, 220))
-    draw.rectangle([475, 145, 805, 475], outline=(35, 35, 35), width=6)
+        if os.path.exists(item_img_path):
+            item = Image.open(item_img_path).convert("RGB").resize((520, 520))
+            card.paste(item, (280, 340))
+        draw.rectangle([280, 340, 800, 860], outline=(35, 35, 35), width=8)
 
-    if not reveal:
-        cx, cy, r = 640, 595, 72
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255), outline=(210, 210, 210), width=12)
-        end_angle = -90 + int(360 * max(0.05, progress))
-        draw.arc([cx - r, cy - r, cx + r, cy + r], start=-90, end=end_angle, fill=(235, 45, 75), width=14)
-        draw_centered(str(countdown_num), cx, cy, 100, 68, (25, 35, 65))
-        draw_centered("BRITISH WORD?", 275, 595, 450, 42, (90, 90, 90))
-        draw_centered("AMERICAN WORD?", 1005, 595, 450, 42, (90, 90, 90))
+        if not reveal:
+            cx, cy, r = 540, 1080, 115
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255), outline=(210, 210, 210), width=18)
+            end_angle = -90 + int(360 * max(0.05, progress))
+            draw.arc([cx - r, cy - r, cx + r, cy + r], start=-90, end=end_angle, fill=(235, 45, 75), width=20)
+            draw_centered(str(countdown_num), cx, cy, 160, 110, (25, 35, 65))
+            draw_centered("UK NAME vs US NAME?", 540, 1280, 920, 52, (80, 80, 80))
+        else:
+            draw.rounded_rectangle([90, 940, 990, 1130], radius=24, fill=(20, 55, 140))
+            draw_centered(f"UK: {uk_word.upper()}", 540, 1035, 840, 62, (255, 255, 255))
+            draw.rounded_rectangle([90, 1175, 990, 1365], radius=24, fill=(22, 135, 55))
+            draw_centered(f"US: {us_word.upper()}", 540, 1270, 840, 62, (255, 255, 255))
     else:
-        draw.rounded_rectangle([55, 535, 585, 665], radius=18, fill=(22, 135, 55))
-        draw.rounded_rectangle([695, 535, 1225, 665], radius=18, fill=(22, 135, 55))
-        draw_centered(uk_word.upper(), 320, 600, 500, 54, (255, 255, 255))
-        draw_centered(us_word.upper(), 960, 600, 500, 54, (255, 255, 255))
+        for x in range(0, 1280, 160):
+            draw.rectangle([x, 0, x + 80, 720], fill=(236, 229, 210))
+        draw.line([(640, 0), (640, 720)], fill=(185, 175, 155), width=6)
+
+        draw.rounded_rectangle([530, 18, 750, 66], radius=20, fill=(25, 35, 65))
+        draw_centered(f"ROUND {round_num}/{total_rounds}", 640, 42, 190, 26, (255, 230, 0))
+        draw_centered("UK ENGLISH", 290, 80, 480, 46, (20, 40, 110))
+        draw_centered("US ENGLISH", 990, 80, 480, 46, (165, 25, 35))
+
+        if os.path.exists(item_img_path):
+            item = Image.open(item_img_path).convert("RGB").resize((330, 330))
+            card.paste(item, (475, 145))
+        draw.rectangle([475, 145, 805, 475], outline=(35, 35, 35), width=6)
+
+        if not reveal:
+            cx, cy, r = 640, 595, 72
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255), outline=(210, 210, 210), width=12)
+            end_angle = -90 + int(360 * max(0.05, progress))
+            draw.arc([cx - r, cy - r, cx + r, cy + r], start=-90, end=end_angle, fill=(235, 45, 75), width=14)
+            draw_centered(str(countdown_num), cx, cy, 100, 68, (25, 35, 65))
+            draw_centered("BRITISH WORD?", 275, 595, 450, 42, (90, 90, 90))
+            draw_centered("AMERICAN WORD?", 1005, 595, 450, 42, (90, 90, 90))
+        else:
+            draw.rounded_rectangle([55, 535, 585, 665], radius=18, fill=(22, 135, 55))
+            draw.rounded_rectangle([695, 535, 1225, 665], radius=18, fill=(22, 135, 55))
+            draw_centered(uk_word.upper(), 320, 600, 500, 54, (255, 255, 255))
+            draw_centered(us_word.upper(), 960, 600, 500, 54, (255, 255, 255))
 
     card.save(out_path, quality=92)
+def _make_static_clip(img_path, mp4_path, dur):
+    subprocess.run([
+        "ffmpeg", "-y", "-loop", "1", "-i", img_path, "-t", f"{dur:.3f}",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p", mp4_path
+    ], check=True)
+    return mp4_path
 
-def build_synced_quiz_video(meta, audio_file="voice.mp3", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
+def build_synced_quiz_video(meta, audio_file="voice.mp3", output_file="final_video.mp4", short_file="short_video.mp4"):
     rounds = meta.get("rounds", [])
     total = len(rounds)
-    paragraphs = [
-        "Can you guess both the British and American names before the 3 second circle runs out? Let's test your brain!"
-    ]
-    for i, r in enumerate(rounds, 1):
-        paragraphs.append(
-            f"Round {i}. What is this called in the UK versus the US? Three... two... one! "
-            f"In the UK it's {r['uk_word']}, and in the US it's {r['us_word']}."
-        )
-    paragraphs.append("Comment your score out of 10 below and watch our next word battle on screen right now!")
+    audio_parts = []
+    horiz_clips = []
+    vert_clips = []
 
-    chunk_files = []
-    clip_entries = []
-    short_entries = []
-    current_time = 0.0
+    intro_mp3 = "q_intro.mp3"
+    intro_txt = "Can you guess both the British and American names before the 3 second circle runs out? Let's test your brain!"
+    if not asyncio.run(synth_chunk_edge(intro_txt, intro_mp3)):
+        from gtts import gTTS
+        gTTS(text=intro_txt, lang="en", slow=False).save(intro_mp3)
+    intro_dur = get_audio_duration(intro_mp3)
+    audio_parts.append(intro_mp3)
 
-    for idx, para in enumerate(paragraphs):
-        chunk_mp3 = f"q_voice_{idx}.mp3"
-        ok = asyncio.run(synth_chunk_edge(para, chunk_mp3))
-        if not ok:
+    first_img = "quiz_item_0.jpg"
+    fetch_real_photo(rounds[0].get("item_query", "apple"), first_img)
+    render_quiz_frame(first_img, "", "", 1, total, countdown_num=3, progress=1.0, reveal=False, vertical=False, out_path="qh_intro.jpg")
+    render_quiz_frame(first_img, "", "", 1, total, countdown_num=3, progress=1.0, reveal=False, vertical=True, out_path="qv_intro.jpg")
+    horiz_clips.append(_make_static_clip("qh_intro.jpg", "qh_intro.mp4", intro_dur))
+    vert_clips.append(_make_static_clip("qv_intro.jpg", "qv_intro.mp4", intro_dur))
+
+    for idx, r in enumerate(rounds, 1):
+        item_img = f"quiz_item_{idx - 1}.jpg"
+        if not os.path.exists(item_img):
+            fetch_real_photo(r.get("item_query", "object"), item_img)
+
+        q_mp3 = f"q_ask_{idx}.mp3"
+        q_txt = f"Round {idx}. What is this called in the UK versus the US? Three... two... one!"
+        if not asyncio.run(synth_chunk_edge(q_txt, q_mp3)):
             from gtts import gTTS
-            gTTS(text=para, lang="en", slow=False).save(chunk_mp3)
-        dur = get_audio_duration(chunk_mp3)
-        chunk_files.append(chunk_mp3)
+            gTTS(text=q_txt, lang="en", slow=False).save(q_mp3)
+        q_dur = get_audio_duration(q_mp3)
+        audio_parts.append(q_mp3)
 
-        words = para.split()
-        w_chunks = [" ".join(words[i:i+3]).upper() for i in range(0, len(words), 3)]
-        c_dur = dur / max(len(w_chunks), 1)
-        t_cur = current_time
-        for wc in w_chunks:
-            short_entries.append(f"{len(short_entries)+1}\n{format_srt_time(t_cur)} --> {format_srt_time(t_cur + c_dur)}\n{wc}\n")
-            t_cur += c_dur
-        current_time += dur
+        step_dur = q_dur / 6.0
+        for step, (num, prog) in enumerate([(3, 1.0), (3, 0.84), (2, 0.67), (2, 0.50), (1, 0.33), (1, 0.16)]):
+            render_quiz_frame(item_img, r["uk_word"], r["us_word"], idx, total, countdown_num=num, progress=prog, reveal=False, vertical=False, out_path=f"qh_{idx}_{step}.jpg")
+            render_quiz_frame(item_img, r["uk_word"], r["us_word"], idx, total, countdown_num=num, progress=prog, reveal=False, vertical=True, out_path=f"qv_{idx}_{step}.jpg")
+            horiz_clips.append(_make_static_clip(f"qh_{idx}_{step}.jpg", f"qh_{idx}_{step}.mp4", step_dur))
+            vert_clips.append(_make_static_clip(f"qv_{idx}_{step}.jpg", f"qv_{idx}_{step}.mp4", step_dur))
 
-        if idx == 0:
-            first_img = "quiz_item_0.jpg"
-            fetch_real_photo(rounds[0].get("item_query", "apple"), first_img)
-            render_quiz_frame(first_img, "", "", 1, total, countdown_num=3, progress=1.0, reveal=False, out_path="q_intro.jpg")
-            clip_entries.append(encode_animated_clip("q_intro.jpg", "q_clip_intro.mp4", idx=0, duration=dur))
-        elif 1 <= idx <= total:
-            r = rounds[idx - 1]
-            item_img = f"quiz_item_{idx - 1}.jpg"
-            if not os.path.exists(item_img):
-                fetch_real_photo(r.get("item_query", "object"), item_img)
+        a_mp3 = f"q_ans_{idx}.mp3"
+        a_txt = f"In the UK it's {r['uk_word']}, and in the US it's {r['us_word']}."
+        if not asyncio.run(synth_chunk_edge(a_txt, a_mp3)):
+            from gtts import gTTS
+            gTTS(text=a_txt, lang="en", slow=False).save(a_mp3)
+        a_dur = get_audio_duration(a_mp3)
+        audio_parts.append(a_mp3)
 
-            q_dur = dur * 0.65
-            a_dur = dur - q_dur
-            step_dur = q_dur / 6.0
-            for step, (num, prog) in enumerate([(3, 1.0), (3, 0.84), (2, 0.67), (2, 0.50), (1, 0.33), (1, 0.16)]):
-                f_jpg = f"q_r{idx}_s{step}.jpg"
-                f_mp4 = f"q_r{idx}_s{step}.mp4"
-                render_quiz_frame(item_img, r["uk_word"], r["us_word"], idx, total, countdown_num=num, progress=prog, reveal=False, out_path=f_jpg)
-                subprocess.run([
-                    "ffmpeg", "-y", "-loop", "1", "-i", f_jpg, "-t", f"{step_dur:.3f}",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", f_mp4
-                ], check=True)
-                clip_entries.append(f_mp4)
+        render_quiz_frame(item_img, r["uk_word"], r["us_word"], idx, total, reveal=True, vertical=False, out_path=f"qh_{idx}_rev.jpg")
+        render_quiz_frame(item_img, r["uk_word"], r["us_word"], idx, total, reveal=True, vertical=True, out_path=f"qv_{idx}_rev.jpg")
+        horiz_clips.append(_make_static_clip(f"qh_{idx}_rev.jpg", f"qh_{idx}_rev.mp4", a_dur))
+        vert_clips.append(_make_static_clip(f"qv_{idx}_rev.jpg", f"qv_{idx}_rev.mp4", a_dur))
 
-            rev_jpg = f"q_r{idx}_rev.jpg"
-            rev_mp4 = f"q_r{idx}_rev.mp4"
-            render_quiz_frame(item_img, r["uk_word"], r["us_word"], idx, total, reveal=True, out_path=rev_jpg)
-            subprocess.run([
-                "ffmpeg", "-y", "-loop", "1", "-i", rev_jpg, "-t", f"{a_dur:.3f}",
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", rev_mp4
-            ], check=True)
-            clip_entries.append(rev_mp4)
-        else:
-            last_img = f"quiz_item_{total - 1}.jpg"
-            render_quiz_frame(last_img, rounds[-1]["uk_word"], rounds[-1]["us_word"], total, total, reveal=True, out_path="q_outro.jpg")
-            clip_entries.append(encode_animated_clip("q_outro.jpg", "q_clip_outro.mp4", idx=1, duration=dur))
+    outro_mp3 = "q_outro.mp3"
+    outro_txt = f"Comment your score out of {total} below and watch our next word battle right now!"
+    if not asyncio.run(synth_chunk_edge(outro_txt, outro_mp3)):
+        from gtts import gTTS
+        gTTS(text=outro_txt, lang="en", slow=False).save(outro_mp3)
+    outro_dur = get_audio_duration(outro_mp3)
+    audio_parts.append(outro_mp3)
+
+    last_img = f"quiz_item_{total - 1}.jpg"
+    render_quiz_frame(last_img, rounds[-1]["uk_word"], rounds[-1]["us_word"], total, total, reveal=True, vertical=False, out_path="qh_outro.jpg")
+    render_quiz_frame(last_img, rounds[-1]["uk_word"], rounds[-1]["us_word"], total, total, reveal=True, vertical=True, out_path="qv_outro.jpg")
+    horiz_clips.append(_make_static_clip("qh_outro.jpg", "qh_outro.mp4", outro_dur))
+    vert_clips.append(_make_static_clip("qv_outro.jpg", "qv_outro.mp4", outro_dur))
 
     with open("voice_list.txt", "w", encoding="utf-8") as f:
-        for cf in chunk_files:
+        for cf in audio_parts:
             f.write(f"file '{os.path.abspath(cf)}'\n")
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "voice_list.txt", "-c:a", "libmp3lame", "-q:a", "2", audio_file], check=True)
 
-    with open("clips.txt", "w", encoding="utf-8") as f:
-        for c in clip_entries:
+    with open("clips_h.txt", "w", encoding="utf-8") as f:
+        for c in horiz_clips:
             f.write(f"file '{os.path.abspath(c)}'\n")
-
-    with open(short_srt, "w", encoding="utf-8") as f:
-        f.write("\n".join(short_entries))
+    with open("clips_v.txt", "w", encoding="utf-8") as f:
+        for c in vert_clips:
+            f.write(f"file '{os.path.abspath(c)}'\n")
 
     voice_duration = get_audio_duration(audio_file)
     bg_music = get_background_music_with_sfx(voice_duration)
 
     subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips_h.txt",
         "-i", audio_file, "-i", bg_music,
         "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.18[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
         "-map", "0:v", "-map", "[aout]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k",
         "-t", str(voice_duration), output_file
     ], check=True)
 
     short_len = min(58.0, voice_duration)
-    short_style = "FontSize=15,Bold=1,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=120"
     subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips.txt",
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "clips_v.txt",
         "-i", audio_file, "-i", bg_music,
         "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.20[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
         "-map", "0:v", "-map", "[aout]",
-        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,subtitles={short_srt}:force_style='{short_style}'",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k",
         "-t", str(short_len), short_file
     ], check=True)
 def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="subs_long.srt", short_srt="subs_short.srt", output_file="final_video.mp4", short_file="short_video.mp4"):
@@ -717,7 +784,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
         ]
         if has_long_subs:
             cmd_long += ["-vf", f"subtitles={long_srt}:force_style='{long_style}'"]
-        cmd_long += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "192k", "-t", str(voice_duration), output_file]
+        cmd_long += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k", "-t", str(voice_duration), output_file]
         subprocess.run(cmd_long, check=True)
     except subprocess.CalledProcessError:
         subprocess.run([
@@ -725,7 +792,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
             "-i", audio_file, "-i", bg_music,
             "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k",
             "-t", str(voice_duration), output_file
         ], check=True)
 
@@ -742,7 +809,7 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
             "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-vf", vf_short,
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k",
             "-t", str(short_len), short_file
         ], check=True)
     except subprocess.CalledProcessError:
@@ -752,20 +819,22 @@ def build_videos(clip_files, hook_clip=None, audio_file="voice.mp3", long_srt="s
             "-filter_complex", "[1:a]volume=1.0[vo];[2:a]volume=0.22[bg];[vo][bg]amix=inputs=2:duration=first[aout]",
             "-map", "0:v", "-map", "[aout]",
             "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "192k",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "192k",
             "-t", str(short_len), short_file
         ], check=True)
-
 def upload_to_youtube(youtube, ch_name, ch_handle, video_file, thumb_file, meta, is_short=False):
     affiliates = load_affiliate_links()
     clean_tag = CHANNEL_NICHE.replace("_", "")
+    handle_path = ch_handle if ch_handle.startswith("@") else f"@{ch_handle}"
+    sub_link = f"https://youtube.com{handle_path}?sub_confirmation=1" if ch_handle != "@unknown" else ""
+    sub_cta = f"🔔 Subscribe for daily videos: {sub_link}\n\n" if sub_link else ""
 
     if is_short:
-        title = meta.get("short_title", meta["title"][:55] + " #Shorts")[:95]
-        full_description = f"{affiliates}\n\nWatch the full story on our channel!\n#Shorts #{clean_tag} #Viral"
+        title = as_clean_str(meta.get("short_title"), meta["title"][:55] + " #Shorts")[:95]
+        full_description = f"{sub_cta}{affiliates}\n\nWatch the full video on our channel!\n#Shorts #{clean_tag} #Viral"
     else:
-        title = meta["title"][:95]
-        full_description = f"{affiliates}\n\n{meta['description']}\n\nSubscribe for daily stories!\n#{clean_tag} #2027"
+        title = as_clean_str(meta["title"])[:95]
+        full_description = f"{sub_cta}{affiliates}\n\n{meta['description']}\n\n#{clean_tag} #2027"
 
     body = {
         "snippet": {
@@ -811,7 +880,9 @@ def upload_to_youtube(youtube, ch_name, ch_handle, video_file, thumb_file, meta,
             except Exception as e:
                 print(f"[ACTION NEEDED | {ch_name}] Re-authorize token with youtube.force-ssl scope for Auto-Dubbing titles: {e}")
 
-        comment_text = meta.get("pinned_comment", "Which part surprised you most? Comment below! 👇")
+        comment_text = as_clean_str(meta.get("pinned_comment"), "Which part surprised you most? Comment below! 👇")
+        if sub_link:
+            comment_text += f"\n\n👉 Don't miss tomorrow's upload: {sub_link}"
         try:
             youtube.commentThreads().insert(
                 part="snippet",
