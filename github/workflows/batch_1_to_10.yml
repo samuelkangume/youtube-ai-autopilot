@@ -1,0 +1,91 @@
+name: Autopilot Part 1 (Channels 1-10)
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Batch 1 (Channels 1-5): 10:00 UTC (1:00 PM EAT)
+    - cron: '0 10 * * *'
+    # Batch 2 (Channels 6-10): 13:00 UTC (4:00 PM EAT)
+    - cron: '0 13 * * *'
+
+jobs:
+  publish_videos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          # --- BATCH 1 (10:00 UTC / 1:00 PM EAT) ---
+          - id: "1"
+            batch: "0 10 * * *"
+            niche: "ai_automation"
+            token_secret: "YT_REFRESH_1"
+          - id: "2"
+            batch: "0 10 * * *"
+            niche: "personal_finance"
+            token_secret: "YT_REFRESH_2"
+          - id: "3"
+            batch: "0 10 * * *"
+            niche: "stock_investing"
+            token_secret: "YT_REFRESH_3"
+          - id: "4"
+            batch: "0 10 * * *"
+            niche: "credit_and_debt"
+            token_secret: "YT_REFRESH_4"
+          - id: "5"
+            batch: "0 10 * * *"
+            niche: "saas_side_hustles"
+            token_secret: "YT_REFRESH_5"
+
+          # --- BATCH 2 (13:00 UTC / 4:00 PM EAT) ---
+          - id: "6"
+            batch: "0 13 * * *"
+            niche: "real_estate"
+            token_secret: "YT_REFRESH_6"
+          - id: "7"
+            batch: "0 13 * * *"
+            niche: "cybersecurity"
+            token_secret: "YT_REFRESH_7"
+          - id: "8"
+            batch: "0 13 * * *"
+            niche: "what_if_stories"
+            token_secret: "YT_REFRESH_8"
+          - id: "9"
+            batch: "0 13 * * *"
+            niche: "weird_history"
+            token_secret: "YT_REFRESH_9"
+          - id: "10"
+            batch: "0 13 * * *"
+            niche: "gaming_lore"
+            token_secret: "YT_REFRESH_10"
+
+    steps:
+      - name: Checkout Repository
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python Dependencies
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
+        run: |
+          pip install --upgrade pip
+          pip install google-genai google-auth google-api-python-client edge-tts gTTS Pillow requests
+
+      - name: Run Video Generator & Uploader (Channel ${{ matrix.id }} - ${{ matrix.niche }})
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets[matrix.token_secret] }}
+          CHANNEL_NICHE: ${{ matrix.niche }}
+          CHANNEL_STYLE: "auto"
+        run: python main.py
