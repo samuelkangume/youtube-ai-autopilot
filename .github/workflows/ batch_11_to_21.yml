@@ -64,20 +64,22 @@ jobs:
             batch: "0 19 * * *"
             niche: "toi_stories"
             token_secret: "YT_REFRESH_21"
-
     steps:
       - name: Checkout Repository
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         uses: actions/checkout@v4
-      - name: Setup FFmpeg (Fast Prebuilt Binary)
+
+      - name: Set up Python 3.11
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
-        uses: FedericoCarboni/setup-ffmpeg@v3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - name: Install Python Dependencies & FFmpeg
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         run: |
           pip install --upgrade pip
           pip install google-genai google-auth google-api-python-client edge-tts gTTS Pillow requests static-ffmpeg
-
 
       - name: Run Video Generator & Uploader (Channel ${{ matrix.id }} - ${{ matrix.niche }})
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
