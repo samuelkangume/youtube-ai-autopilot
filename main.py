@@ -848,14 +848,26 @@ def upload_to_youtube(youtube, ch_name, ch_handle, video_file, thumb_file, meta,
         "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
     }
 
-    try:
-        response = youtube.videos().insert(
-            part="snippet,status",
-            body=body,
-            media_body=MediaFileUpload(video_file, chunksize=-1, resumable=True)
-        ).execute()
-    except HttpError as e:
-        print(f"[ERROR REPORT | {ch_name} ({ch_handle}) | {CHANNEL_NICHE}] Upload failed: {e}")
+    media = MediaFileUpload(video_file, chunksize=8 * 1024 * 1024, resumable=True)
+    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+    response = None
+    for attempt in range(5):
+        try:
+            while response is None:
+                status, response = request.next_chunk()
+            break
+        except HttpError as e:
+            print(f"[ERROR REPORT | {ch_name} ({ch_handle}) | {CHANNEL_NICHE}] Upload failed: {e}")
+            return
+        except Exception as net_err:
+            if attempt == 4:
+                print(f"[ERROR REPORT | {ch_name} ({ch_handle}) | {CHANNEL_NICHE}] Network upload failed after 5 tries: {net_err}")
+                return
+            print(f"Upload connection hiccup ({net_err}), resuming chunk in 10s...")
+            time.sleep(10)
+
+    if not response or "id" not in response:
+        print(f"[ERROR REPORT | {ch_name} ({ch_handle}) | {CHANNEL_NICHE}] Upload returned empty response.")
         return
 
     video_id = response["id"]
