@@ -72,12 +72,11 @@ jobs:
       - name: Setup FFmpeg (Fast Prebuilt Binary)
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         uses: FedericoCarboni/setup-ffmpeg@v3
-
-      - name: Install Python Dependencies
+      - name: Install Python Dependencies & FFmpeg
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         run: |
           pip install --upgrade pip
-          pip install google-genai google-auth google-api-python-client edge-tts gTTS Pillow requests
+          pip install google-genai google-auth google-api-python-client edge-tts gTTS Pillow requests static-ffmpeg
 
 
       - name: Run Video Generator & Uploader (Channel ${{ matrix.id }} - ${{ matrix.niche }})
