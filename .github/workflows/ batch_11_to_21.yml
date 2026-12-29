@@ -69,18 +69,16 @@ jobs:
       - name: Checkout Repository
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         uses: actions/checkout@v4
-
-      - name: Set up Python 3.11
+      - name: Setup FFmpeg (Fast Prebuilt Binary)
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+        uses: FedericoCarboni/setup-ffmpeg@v3
 
       - name: Install Python Dependencies
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
         run: |
           pip install --upgrade pip
           pip install google-genai google-auth google-api-python-client edge-tts gTTS Pillow requests
+
 
       - name: Run Video Generator & Uploader (Channel ${{ matrix.id }} - ${{ matrix.niche }})
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == matrix.batch
