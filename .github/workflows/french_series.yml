@@ -2,11 +2,11 @@ name: French 3D Series Automation (Channel 22)
 
 on:
   schedule:
-    - cron: '0 15 * * *' # Runs daily at 15:00 UTC (18:00 EAT / 17:00 Paris time)
-  workflow_dispatch:       # Lets you trigger Episode 1 manually right now from your phone
+    - cron: '0 15 * * *'
+  workflow_dispatch:
 
 permissions:
-  contents: write          # Needed to save episode_state.json for tomorrow's episode
+  contents: write
 
 jobs:
   build_and_upload_french:
@@ -43,4 +43,3 @@ jobs:
           git add episode_state.json
           git commit -m "Update French series episode counter" || exit 0
           git push
-
