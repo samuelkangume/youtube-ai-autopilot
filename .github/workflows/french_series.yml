@@ -25,7 +25,7 @@ jobs:
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install edge-tts Pillow requests google-generativeai google-api-python-client google-auth
+          pip install edge-tts gTTS numpy Pillow requests google-generativeai google-api-python-client google-auth
 
       - name: Generate and Upload French 3D Episode
         env:
