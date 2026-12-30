@@ -13,7 +13,8 @@ from googleapiclient.http import MediaFileUpload
 
 # 1. CONFIGURATION
 genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-model = genai.GenerativeModel("gemini-2.5-flash")
+model = genai.GenerativeModel("gemini-3.5-flash-lite")
+
 
 CHARACTER_LOCK = (
     "3D Blender render style cartoon illustration, smooth glossy white stickman character "
