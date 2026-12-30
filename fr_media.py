@@ -12,37 +12,50 @@ import edge_tts
 from gtts import gTTS
 
 LOCK = (
-    "3D Blender render style cartoon illustration, main character Leo is a smooth glossy white stickman "
+    "3D Blender render style cartoon illustration, main character is a smooth glossy white round-headed stickman boy "
     "with large expressive black eyes wearing a bright red varsity jacket with white sleeves and black sneakers, "
-    "interacting with other colorful 3D stylized cartoon characters, Pixar-inspired soft global illumination, vibrant colors, 16:9 widescreen -- "
+    "interacting with expressive 3D stylized cartoon family members (Grandma, Dad, Mom), Pixar-inspired soft global illumination, vibrant colors, 16:9 widescreen -- "
 )
 
 VOICE_MAP = {
-    "NARRATOR": ("fr-FR-HenriNeural", "+2%", "+0Hz"),
-    "MALE": ("fr-FR-HenriNeural", "+0%", "-4Hz"),
-    "MALE_2": ("fr-FR-AlainNeural", "-2%", "-6Hz"),
-    "FEMALE": ("fr-FR-DeniseNeural", "+0%", "+2Hz"),
+    "NARRATOR": ("en-US-AndrewNeural", "+8%", "+0Hz"),
+    "MALE": ("en-US-BrianNeural", "+5%", "-2Hz"),
+    "MALE_2": ("en-GB-RyanNeural", "+3%", "-5Hz"),
+    "FEMALE": ("en-US-AvaNeural", "+5%", "+3Hz"),
 }
 
 async def make_audio(scenes, out_dir):
     files = []
     for i, s in enumerate(scenes):
-        voice, rate, pitch = VOICE_MAP.get(s.get("speaker"), ("fr-FR-HenriNeural", "+0%", "+0Hz"))
-        path = os.path.join(out_dir, f"a_{i:03d}.mp3")
+        voice, rate, pitch = VOICE_MAP.get(s.get("speaker"), ("en-US-AndrewNeural", "+8%", "+0Hz"))
+        raw_path = os.path.join(out_dir, f"raw_{i:03d}.mp3")
+        final_path = os.path.join(out_dir, f"a_{i:03d}.mp3")
         saved = False
         for attempt in range(3):
             try:
                 comm = edge_tts.Communicate(s["text"], voice, rate=rate, pitch=pitch)
-                await comm.save(path)
-                if os.path.exists(path) and os.path.getsize(path) > 500:
+                await comm.save(raw_path)
+                if os.path.exists(raw_path) and os.path.getsize(raw_path) > 500:
                     saved = True
                     break
             except Exception:
                 await asyncio.sleep(2 * (attempt + 1))
         if not saved:
-            gTTS(text=s["text"], lang="fr").save(path)
-        await asyncio.sleep(0.35)
-        files.append(path)
+            gTTS(text=s["text"], lang="en").save(raw_path)
+
+        # Add subtle cartoon pop/whoosh sound effect on every 3rd scene cut for TOI-style energy
+        if i > 0 and i % 3 == 0:
+            subprocess.run([
+                "ffmpeg", "-y", "-i", raw_path,
+                "-f", "lavfi", "-t", "0.14", "-i", "sine=frequency=520:sample_rate=24000",
+                "-filter_complex", "[1:a]afade=t=out:st=0.02:d=0.12,volume=0.14[sfx];[0:a][sfx]amix=inputs=2:duration=first",
+                "-c:a", "libmp3lame", "-q:a", "4", final_path
+            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            os.replace(raw_path, final_path)
+
+        await asyncio.sleep(0.3)
+        files.append(final_path)
     return files
 
 def generate_google_image(prompt_text, out_path):
@@ -67,12 +80,12 @@ def generate_google_image(prompt_text, out_path):
 def make_images(scenes, out_dir):
     files = []
     for i, s in enumerate(scenes):
-        full_prompt = LOCK + s.get("visual_en", "Leo talking with another character in a city street")
+        full_prompt = LOCK + s.get("visual_en", "Main character talking with Grandma in a bright cozy kitchen")
         path = os.path.join(out_dir, f"i_{i:03d}.jpg")
         ok = generate_google_image(full_prompt, path)
         if not ok:
             q = urllib.parse.quote(full_prompt)
-            url = f"https://pollinations.ai{q}?width=1280&height=720&nologo=true&seed={3000+i}"
+            url = f"https://pollinations.ai{q}?width=1280&height=720&nologo=true&seed={4000+i}"
             for _ in range(3):
                 try:
                     r = requests.get(url, timeout=60)
@@ -95,7 +108,7 @@ def make_thumbnail(img_left, img_right, out_path="thumb_fr.jpg"):
     w, h = 1280, 720
     l = Image.open(img_left).resize((w, h)).crop((0, 0, w // 2, h))
     r = Image.open(img_right).resize((w, h)).crop((w // 2, 0, w, h))
-    l = ImageEnhance.Contrast(Image.blend(l, Image.new("RGB", l.size, (160, 20, 40)), 0.32)).enhance(1.3)
+    l = ImageEnhance.Contrast(Image.blend(l, Image.new("RGB", l.size, (160, 20, 40)), 0.30)).enhance(1.3)
     r = ImageEnhance.Color(Image.blend(r, Image.new("RGB", r.size, (255, 200, 30)), 0.22)).enhance(1.4)
     c = Image.new("RGB", (w, h))
     c.paste(l, (0, 0))
@@ -126,7 +139,7 @@ def compile_video(images, audios, out_dir, final_mp4="episode_fr.mp4", scenes=No
             speaker = scenes[i].get("speaker", "NARRATOR") if scenes and i < len(scenes) else "MALE"
 
             if speaker == "NARRATOR":
-                z = "min(zoom+0.0012,1.15)" if i % 2 == 0 else "max(1.15-0.0012*on,1.0)"
+                z = "min(zoom+0.0018,1.18)" if i % 2 == 0 else "max(1.18-0.0018*on,1.0)"
                 vf = f"scale=1280:720,zoompan=z='{z}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24"
                 subprocess.run([
                     "ffmpeg", "-y", "-loop", "1", "-i", img, "-i", aud,
@@ -144,12 +157,11 @@ def compile_video(images, audios, out_dir, final_mp4="episode_fr.mp4", scenes=No
                 ]
                 proc = subprocess.Popen(ff_cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 for level in envs:
-                    # Audio-synced scale pulse + vertical hop when speaking
-                    scale = 1.0 + (0.045 * level)
+                    scale = 1.0 + (0.05 * level)
                     nw, nh = int(1280 * scale), int(720 * scale)
                     zoomed = base_img.resize((nw, nh), Image.BILINEAR)
                     left = (nw - 1280) // 2
-                    hop = int(14 * level)
+                    hop = int(16 * level)
                     top = min(nh - 720, max(0, ((nh - 720) // 2) + hop))
                     frame = zoomed.crop((left, top, left + 1280, top + 720))
                     proc.stdin.write(frame.tobytes())
