@@ -11,7 +11,6 @@ OUT_DIR = "build_fr"
 STATE_FILE = "episode_state.json"
 os.makedirs(OUT_DIR, exist_ok=True)
 
-
 def upload_video(video_path, thumb_path, title, ep):
     creds = Credentials(
         token=None,
@@ -26,7 +25,7 @@ def upload_video(video_path, thumb_path, title, ep):
     desc = (
         f"📖 Découvre les secrets cachés de Léo et les 10 règles psychologiques pour protéger ton cœur et ta famille :\n"
         f"👉 Télécharge le guide complet ici : {link}\n\n"
-        f"Bienvenue dans l'Épisode {ep} des histoires de Léo ! Reste jusqu'à la toute dernière minute...\n"
+        f"Bienvenue dans l'Épisode {ep} des histoires de Léo ! Reste jusqu'à la toute dernière minute pour découvrir la vérité...\n"
         f"🔔 Abonne-toi pour ne pas rater l'épisode de demain !\n\n"
         f"#histoire #animation #etsi #toi #francais #famille #amour"
     )
@@ -48,23 +47,33 @@ def upload_video(video_path, thumb_path, title, ep):
         }
     }
 
-    req = yt.videos().insert(part="snippet,localizations,status", body=body, media_body=MediaFileUpload(video_path, chunksize=-1, resumable=True))
+    req = yt.videos().insert(
+        part="snippet,localizations,status",
+        body=body,
+        media_body=MediaFileUpload(video_path, chunksize=-1, resumable=True)
+    )
     res = req.execute()
     vid_id = res["id"]
     yt.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload(thumb_path)).execute()
     print(f"Uploaded Episode {ep} ({len(locs)} languages): https://youtu.be{vid_id}")
 
-
 if __name__ == "__main__":
     with open(STATE_FILE, "r", encoding="utf-8") as f:
         state = json.load(f)
     ep = state["episode"]
+    print(f"Starting Episode {ep}...")
     title, scenes = build_script(ep, state["last_cliffhanger"])
+    print(f"Generated {len(scenes)} scenes. Title: {title}")
     audios = asyncio.run(make_audio(scenes, OUT_DIR))
     images = make_images(scenes, OUT_DIR)
     thumb = make_thumbnail(images[1], images[-3])
-    video = compile_video(images, audios, OUT_DIR)
+    video = compile_video(images, audios, OUT_DIR, scenes=scenes)
     upload_video(video, thumb, title, ep)
 
     with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump({"episode": ep + 1, "last_cliffhanger": scenes[-1]["text"]}, f, ensure_ascii=False, indent=2)
+        json.dump(
+            {"episode": ep + 1, "last_cliffhanger": scenes[-1]["text"]},
+            f,
+            ensure_ascii=False,
+            indent=2
+        )
