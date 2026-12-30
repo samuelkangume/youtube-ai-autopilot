@@ -1,166 +1,163 @@
+{
+  "episode": 1,
+  "last_cliffhanger": "Léo découvre un secret caché dans le coffre de son père le jour de son mariage."
+}
 import os
 import json
-import asyncio
+import google.generativeai as genai
+
+genai.configure(api_key=os.environ["GEMINI_API_KEY"])
+model = genai.GenerativeModel("gemini-3.5-flash-lite")
+
+THEMES = [
+    "Et si ta propre famille te chassait le jour de ton mariage sans savoir que tu possédais leur maison ?",
+    "Et si ta fiancée te quittait pour ton meilleur ami juste avant que tu ne deviennes milliardaire ?",
+    "Et si tu découvrais que tes parents avaient échangé ton identité avec celle de ton frère à la naissance ?",
+    "Et si tu faisais semblant d'être pauvre pendant 5 ans pour tester qui t'aime vraiment dans ta famille ?",
+    "Et si le sans-abri que tu as aidé sous la pluie était en réalité le père secret de ton patron ?"
+]
+
+LANGS = ["en", "es", "pt", "hi", "de", "it", "ar", "ja", "ko", "id", "ru", "tr"]
+
+
+def build_script(ep, cliffhanger):
+    hook = THEMES[(ep - 1) % len(THEMES)]
+    acts = [
+        ("Acte 1 (650 mots)", f"Commence par '{hook}' lié à: {cliffhanger}. Dis dans les 10 premières secondes: 'La réponse à la toute dernière minute va te glacer le sang.'"),
+        ("Acte 2 (700 mots)", "Développe le dilemme familial ou amoureux avec des dialogues intenses entre Léo et les autres personnages."),
+        ("Acte 3 (700 mots)", "Ajoute trois rebondissements inattendus qui compliquent la situation tout en gardant le suspense."),
+        ("Acte 4 (700 mots)", "Révèle enfin la réponse choquante à la question du début dans les dernières minutes avec un retournement de karma."),
+        ("Acte 5 (450 mots)", "Termine sur un nouveau mystère irrésistible pour que le spectateur revienne voir l'épisode suivant demain.")
+    ]
+    scenes = []
+    ctx = f"Épisode {ep}. Précédent: {cliffhanger}"
+    for title, inst in acts:
+        prompt = (
+            f"Scénariste viral YouTube français (style TOI). Contexte: {ctx}. Écris {title}. {inst} "
+            "Découpe en 18-20 scènes courtes (35-45 mots). Alterne NARRATOR, MALE, FEMALE. "
+            "Ajoute 'visual_en' en anglais pour chaque scène. "
+            "Réponds UNIQUEMENT en tableau JSON valide: [{\"speaker\":\"NARRATOR\",\"text\":\"...\",\"visual_en\":\"...\"}]"
+        )
+        res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
+        part = json.loads(res.text, strict=False)
+        scenes.extend(part)
+        ctx = f"Dernière scène: {part[-1]['text']}"
+
+    t_prompt = f"Titre YouTube viral en français (max 60 caractères) commençant par 'Et si...' avec '(Épisode {ep})' sur: {hook}. Réponds juste le titre."
+    video_title = model.generate_content(t_prompt).text.strip().replace('"', '')
+    return video_title, scenes
+
+
+def translate_metadata(title, desc):
+    prompt = (
+        f"Translate this French YouTube title and description into {json.dumps(LANGS)}. "
+        f"Title: {title}\nDescription: {desc}\n"
+        "Return ONLY valid JSON: {\"en\": {\"title\": \"...\", \"description\": \"...\"}}"
+    )
+    try:
+        res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
+        raw = json.loads(res.text, strict=False)
+        return {k: {"title": v["title"][:95], "description": v["description"][:4500]} for k, v in raw.items() if "title" in v}
+    except Exception:
+        return {}
+import os
+import time
 import urllib.parse
 import requests
 import subprocess
 from PIL import Image, ImageDraw, ImageEnhance
 import edge_tts
-import google.generativeai as genai
+
+LOCK = (
+    "3D Blender render style cartoon illustration, smooth glossy white stickman character "
+    "with large expressive black eyes, wearing a bright red varsity jacket with white sleeves "
+    "and black sneakers, Pixar-inspired soft global illumination, vibrant colors, 16:9 -- "
+)
+
+
+async def make_audio(scenes, out_dir):
+    files = []
+    for i, s in enumerate(scenes):
+        voice = "fr-FR-DeniseNeural" if s.get("speaker") == "FEMALE" else "fr-FR-HenriNeural"
+        rate = "+3%" if s.get("speaker") == "NARRATOR" else "+0%"
+        path = os.path.join(out_dir, f"a_{i:03d}.mp3")
+        await edge_tts.Communicate(s["text"], voice, rate=rate).save(path)
+        files.append(path)
+    return files
+
+
+def make_images(scenes, out_dir):
+    files = []
+    for i, s in enumerate(scenes):
+        q = urllib.parse.quote(LOCK + s.get("visual_en", "Leo standing in a city street"))
+        url = f"https://pollinations.ai{q}?width=1280&height=720&nologo=true&seed={3000+i}"
+        path = os.path.join(out_dir, f"i_{i:03d}.jpg")
+        ok = False
+        for _ in range(3):
+            try:
+                r = requests.get(url, timeout=60)
+                if r.status_code == 200 and len(r.content) > 5000:
+                    with open(path, "wb") as f:
+                        f.write(r.content)
+                    ok = True
+                    break
+            except Exception:
+                time.sleep(2)
+        if not ok:
+            if files:
+                Image.open(files[-1]).save(path)
+            else:
+                Image.new("RGB", (1280, 720), (30, 30, 45)).save(path)
+        files.append(path)
+    return files
+
+
+def make_thumbnail(img_left, img_right, out_path="thumb_fr.jpg"):
+    w, h = 1280, 720
+    l = Image.open(img_left).resize((w, h)).crop((0, 0, w // 2, h))
+    r = Image.open(img_right).resize((w, h)).crop((w // 2, 0, w, h))
+    l = ImageEnhance.Contrast(Image.blend(l, Image.new("RGB", l.size, (160, 20, 40)), 0.32)).enhance(1.3)
+    r = ImageEnhance.Color(Image.blend(r, Image.new("RGB", r.size, (255, 200, 30)), 0.22)).enhance(1.4)
+    c = Image.new("RGB", (w, h))
+    c.paste(l, (0, 0))
+    c.paste(r, (w // 2, 0))
+    d = ImageDraw.Draw(c)
+    d.line([(w // 2, 0), (w // 2, h)], fill=(255, 255, 255), width=14)
+    d.polygon([(590, 330), (650, 330), (650, 300), (710, 360), (650, 420), (650, 390), (590, 390)], fill=(255, 230, 0), outline=(0, 0, 0))
+    c.save(out_path, quality=95)
+    return out_path
+
+
+def compile_video(images, audios, out_dir, final_mp4="episode_fr.mp4"):
+    txt = os.path.join(out_dir, "list.txt")
+    with open(txt, "w", encoding="utf-8") as f:
+        for i, (img, aud) in enumerate(zip(images, audios)):
+            seg = os.path.join(out_dir, f"s_{i:03d}.mp4")
+            z = "min(zoom+0.0012,1.15)" if i % 2 == 0 else "max(1.15-0.0012*on,1.0)"
+            subprocess.run([
+                "ffmpeg", "-y", "-loop", "1", "-i", img, "-i", aud,
+                "-vf", f"scale=1280:720,zoompan=z='{z}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24",
+                "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage",
+                "-c:a", "aac", "-b:a", "128k", "-shortest", seg
+            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            f.write(f"file 's_{i:03d}.mp4'\n")
+    subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", txt, "-c", "copy", final_mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return final_mp4
+import os
+import json
+import asyncio
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+from fr_story import build_script, translate_metadata
+from fr_media import make_audio, make_images, make_thumbnail, compile_video
 
-# 1. CONFIGURATION
-genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-model = genai.GenerativeModel("gemini-3.5-flash-lite")
-
-
-CHARACTER_LOCK = (
-    "3D Blender render style cartoon illustration, smooth glossy white stickman character "
-    "with large expressive black eyes, wearing a bright red varsity jacket with white sleeves "
-    "and black sneakers, Pixar-inspired soft global illumination, ambient occlusion, "
-    "vibrant cinematic colors, 16:9 widescreen -- "
-)
-
-NARRATOR_VOICE = "fr-FR-HenriNeural"
-FEMALE_VOICE = "fr-FR-DeniseNeural"
-OUTPUT_DIR = "build_fr_episode"
+OUT_DIR = "build_fr"
 STATE_FILE = "episode_state.json"
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+os.makedirs(OUT_DIR, exist_ok=True)
 
 
-# 2. EPISODE TRACKER (SO EVERY VIDEO CONTINUES THE SERIES)
-def get_next_episode():
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, "r") as f:
-            data = json.load(f)
-    else:
-        data = {"episode": 1, "last_cliffhanger": "Léo découvre un secret caché dans le coffre de son père le jour de son mariage."}
-    return data
-
-
-def save_episode_state(episode_num, next_cliffhanger):
-    with open(STATE_FILE, "w") as f:
-        json.dump({"episode": episode_num + 1, "last_cliffhanger": next_cliffhanger}, f, indent=2)
-
-
-# 3. SERIALIZED 5-ACT FRENCH SCRIPT (~3,200 WORDS)
-def generate_serialized_script(episode_num, last_cliffhanger):
-    acts = [
-        ("Acte 1: Accroche 30 secondes + Suite directe (650 mots)",
-         f"Commence par une question choc 'Et si...' liée à ce mystère: {last_cliffhanger}. Promets la réponse à la toute dernière minute."),
-        ("Acte 2: Le Dilemme Familial ou Amoureux (700 mots)",
-         "Développe une tension émotionnelle forte autour de l'amour, la famille ou l'argent avec des dialogues intenses."),
-        ("Acte 3: Trois Rebonds Inattendus (700 mots)",
-         "Ajoute trois obstacles qui compliquent la situation de Léo tout en gardant le suspense sur la question du début."),
-        ("Acte 4: La Révélation Finale & Karma (700 mots)",
-         "Donne enfin la réponse choquante à la question du début dans les dernières minutes avec un retournement émotionnel."),
-        ("Acte 5: Cliffhanger pour l'Épisode Suivant (450 mots)",
-         "Termine sur un nouveau mystère irrésistible pour que le spectateur revienne voir l'épisode suivant demain.")
-    ]
-
-    full_scenes = []
-    context = f"Épisode {episode_num}. Résumé précédent: {last_cliffhanger}"
-
-    for act_title, instruction in acts:
-        prompt = f"""
-        Tu es un scénariste viral YouTube en français (style TOI).
-        Contexte: {context}
-        Écris {act_title}. {instruction}
-        
-        RÈGLES STRICTES:
-        - Découpe en 18 à 20 scènes courtes (35-45 mots par scène).
-        - Alterne entre "NARRATOR", "MALE" (Léo), et "FEMALE".
-        - Fournis une description visuelle en ANGLAIS pour chaque scène.
-        - Réponds UNIQUEMENT en JSON valide:
-        [{{"speaker": "NARRATOR", "text": "Texte français...", "visual_en": "Leo looking shocked in a modern living room"}}]
-        """
-        resp = model.generate_content(prompt)
-        clean_json = resp.text.strip().removeprefix("```json").removesuffix("```").strip()
-        scenes = json.loads(clean_json)
-        full_scenes.extend(scenes)
-        context = f"Dernière scène: {scenes[-1]['text']}"
-
-    # Generate Viral French Title & Summary for next episode
-    meta_prompt = f"Donne un titre YouTube viral en français (max 65 caractères) avec 'Et si...' et '(Épisode {episode_num})' basé sur: {full_scenes[0]['text']} -> {full_scenes[-1]['text']}. Réponds juste le titre."
-    title = model.generate_content(meta_prompt).text.strip().replace('"', '')
-    return title, full_scenes
-
-
-# 4. DUAL-VOICE FRENCH AUDIO
-async def generate_audio_clips(scenes):
-    audio_files = []
-    for i, scene in enumerate(scenes):
-        voice = FEMALE_VOICE if scene["speaker"] == "FEMALE" else NARRATOR_VOICE
-        rate = "+6%" if scene["speaker"] == "NARRATOR" else "+2%"
-        out_path = os.path.join(OUTPUT_DIR, f"audio_{i:03d}.mp3")
-        await edge_tts.Communicate(scene["text"], voice, rate=rate).save(out_path)
-        audio_files.append(out_path)
-    return audio_files
-
-
-# 5. 3D STICKMAN IMAGES
-def generate_3d_images(scenes):
-    image_files = []
-    for i, scene in enumerate(scenes):
-        prompt = urllib.parse.quote(CHARACTER_LOCK + scene["visual_en"])
-        url = f"https://pollinations.ai{prompt}?width=1280&height=720&nologo=true&seed={2000+i}"
-        out_path = os.path.join(OUTPUT_DIR, f"img_{i:03d}.jpg")
-        r = requests.get(url, timeout=60)
-        with open(out_path, "wb") as f:
-            f.write(r.content)
-        image_files.append(out_path)
-    return image_files
-
-
-# 6. COLOR-SWAPPED SPLIT THUMBNAIL
-def build_split_thumbnail(left_img_path, right_img_path, out_thumb="thumbnail_fr.jpg"):
-    w, h = 1280, 720
-    left = Image.open(left_img_path).resize((w, h)).crop((0, 0, w // 2, h))
-    right = Image.open(right_img_path).resize((w, h)).crop((w // 2, 0, w, h))
-
-    left = Image.blend(left, Image.new("RGB", left.size, (160, 20, 40)), 0.32)
-    left = ImageEnhance.Contrast(left).enhance(1.3)
-
-    right = Image.blend(right, Image.new("RGB", right.size, (255, 200, 30)), 0.22)
-    right = ImageEnhance.Color(right).enhance(1.4)
-
-    canvas = Image.new("RGB", (w, h))
-    canvas.paste(left, (0, 0))
-    canvas.paste(right, (w // 2, 0))
-
-    draw = ImageDraw.Draw(canvas)
-    draw.line([(w // 2, 0), (w // 2, h)], fill=(255, 255, 255), width=14)
-    draw.polygon([(590, 330), (650, 330), (650, 300), (710, 360), (650, 420), (650, 390), (590, 390)],
-                 fill=(255, 230, 0), outline=(0, 0, 0))
-    canvas.save(out_thumb, quality=95)
-    return out_thumb
-
-
-# 7. FFMPEG MOTION COMPILER
-def render_video(images, audios, final_output="episode_fr.mp4"):
-    seg_list = os.path.join(OUTPUT_DIR, "segments.txt")
-    with open(seg_list, "w") as f:
-        for i, (img, aud) in enumerate(zip(images, audios)):
-            seg_out = os.path.join(OUTPUT_DIR, f"seg_{i:03d}.mp4")
-            zoom = "min(zoom+0.0012,1.15)" if i % 2 == 0 else "max(1.15-0.0012*on,1.0)"
-            subprocess.run([
-                "ffmpeg", "-y", "-loop", "1", "-i", img, "-i", aud,
-                "-vf", f"scale=1280:720,zoompan=z='{zoom}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24",
-                "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage",
-                "-c:a", "aac", "-b:a", "128k", "-shortest", seg_out
-            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            f.write(f"file 'seg_{i:03d}.mp4'\n")
-
-    subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", seg_list, "-c", "copy", final_output
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return final_output
-
-
-# 8. YOUTUBE UPLOADER FOR CHANNEL 22
-def upload_to_youtube(video_path, thumb_path, title, episode_num):
+def upload_video(video_path, thumb_path, title, ep):
     creds = Credentials(
         token=None,
         refresh_token=os.environ["YT_REFRESH_TOKEN_22"],
@@ -168,45 +165,51 @@ def upload_to_youtube(video_path, thumb_path, title, episode_num):
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
     )
-    youtube = build("youtube", "v3", credentials=creds)
-    product_link = os.environ.get("SELAR_PRODUCT_LINK", "https://selar.co")
+    yt = build("youtube", "v3", credentials=creds)
+    link = os.environ.get("SELAR_PRODUCT_LINK", "https://selar.co")
 
-    description = (
+    desc = (
         f"📖 Découvre les secrets cachés de Léo et les 10 règles psychologiques pour protéger ton cœur et ta famille :\n"
-        f"👉 Télécharge le guide complet ici : {product_link}\n\n"
-        f"Bienvenue dans l'Épisode {episode_num} des histoires de Léo ! Reste jusqu'à la toute dernière minute pour découvrir la vérité...\n"
+        f"👉 Télécharge le guide complet ici : {link}\n\n"
+        f"Bienvenue dans l'Épisode {ep} des histoires de Léo ! Reste jusqu'à la toute dernière minute...\n"
         f"🔔 Abonne-toi pour ne pas rater l'épisode de demain !\n\n"
         f"#histoire #animation #etsi #toi #francais #famille #amour"
     )
+    locs = translate_metadata(title[:95], desc)
 
     body = {
         "snippet": {
-            "title": title[:100],
-            "description": description,
-            "tags": ["histoire", "et si", "animation 3d", "toi", "histoire vraie", "famille", "amour"],
+            "title": title[:95],
+            "description": desc,
+            "tags": ["histoire", "et si", "animation 3d", "toi", "histoire vraie", "famille", "amour", "what if"],
             "categoryId": "24",
-            "defaultLanguage": "fr"
+            "defaultLanguage": "fr",
+            "defaultAudioLanguage": "fr"
         },
-        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
+        "localizations": locs,
+        "status": {
+            "privacyStatus": "unlisted",
+            "selfDeclaredMadeForKids": False
+        }
     }
 
-    media = MediaFileUpload(video_path, chunksize=-1, resumable=True)
-    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
-    response = request.execute()
-    video_id = response["id"]
-
-    youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumb_path)).execute()
-    print(f"Uploaded French Episode {episode_num}: https://youtu.be{video_id}")
+    req = yt.videos().insert(part="snippet,localizations,status", body=body, media_body=MediaFileUpload(video_path, chunksize=-1, resumable=True))
+    res = req.execute()
+    vid_id = res["id"]
+    yt.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload(thumb_path)).execute()
+    print(f"Uploaded Episode {ep} ({len(locs)} languages): https://youtu.be{vid_id}")
 
 
 if __name__ == "__main__":
-    state = get_next_episode()
+    with open(STATE_FILE, "r", encoding="utf-8") as f:
+        state = json.load(f)
     ep = state["episode"]
-    title, scenes = generate_serialized_script(ep, state["last_cliffhanger"])
-    audios = asyncio.run(generate_audio_clips(scenes))
-    images = generate_3d_images(scenes)
-    thumb = build_split_thumbnail(images[1], images[-3])
-    video = render_video(images, audios)
-    upload_to_youtube(video, thumb, title, ep)
-    save_episode_state(ep, scenes[-1]["text"])
+    title, scenes = build_script(ep, state["last_cliffhanger"])
+    audios = asyncio.run(make_audio(scenes, OUT_DIR))
+    images = make_images(scenes, OUT_DIR)
+    thumb = make_thumbnail(images[1], images[-3])
+    video = compile_video(images, audios, OUT_DIR)
+    upload_video(video, thumb, title, ep)
 
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump({"episode": ep + 1, "last_cliffhanger": scenes[-1]["text"]}, f, ensure_ascii=False, indent=2)
