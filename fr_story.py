@@ -20,19 +20,19 @@ def build_script(ep, cliffhanger):
     hook = THEMES[(ep - 1) % len(THEMES)]
     acts = [
         ("Acte 1 (650 mots)", f"Commence par '{hook}' lié à: {cliffhanger}. Dis dans les 10 premières secondes: 'La réponse à la toute dernière minute va te glacer le sang.'"),
-        ("Acte 2 (700 mots)", "Développe le dilemme familial ou amoureux avec des dialogues intenses entre Léo et les autres personnages."),
-        ("Acte 3 (700 mots)", "Ajoute trois rebondissements inattendus qui compliquent la situation tout en gardant le suspense."),
-        ("Acte 4 (700 mots)", "Révèle enfin la réponse choquante à la question du début dans les dernières minutes avec un retournement de karma."),
-        ("Acte 5 (450 mots)", "Termine sur un nouveau mystère irrésistible pour que le spectateur revienne voir l'épisode suivant demain.")
+        ("Acte 2 (700 mots)", "Fais dialoguer Léo (MALE) avec sa fiancée ou sa mère (FEMALE) et son frère ou patron (MALE_2) autour d'une trahison."),
+        ("Acte 3 (700 mots)", "Ajoute trois rebondissements et des disputes intenses entre Léo et les autres personnages."),
+        ("Acte 4 (700 mots)", "Révèle enfin la réponse choquante à la question du début face à toute la famille réunie."),
+        ("Acte 5 (450 mots)", "Termine sur un mystère irrésistible entre Léo et un personnage mystérieux pour l'épisode de demain.")
     ]
     scenes = []
     ctx = f"Épisode {ep}. Précédent: {cliffhanger}"
     for title, inst in acts:
         prompt = (
             f"Scénariste viral YouTube français (style TOI). Contexte: {ctx}. Écris {title}. {inst} "
-            "Découpe en 18-20 scènes courtes (35-45 mots). Alterne NARRATOR, MALE, FEMALE. "
-            "Ajoute 'visual_en' en anglais pour chaque scène. "
-            "Réponds UNIQUEMENT en tableau JSON valide: [{\"speaker\":\"NARRATOR\",\"text\":\"...\",\"visual_en\":\"...\"}]"
+            "Découpe en 18-20 scènes courtes (35-45 mots). Alterne NARRATOR, MALE (Léo), MALE_2 (autre homme), FEMALE (femme). "
+            "Dans 'visual_en', décris TOUJOURS Léo en train d'interagir avec les autres personnages 3D (ex: 'Leo arguing face to face with an angry woman in a pink dress and a man in a black suit'). "
+            "Réponds UNIQUEMENT en tableau JSON valide: [{\"speaker\":\"MALE\",\"text\":\"...\",\"visual_en\":\"...\"}]"
         )
         res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
         part = json.loads(res.text, strict=False)
