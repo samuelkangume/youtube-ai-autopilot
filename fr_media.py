@@ -7,17 +7,23 @@ from PIL import Image, ImageDraw, ImageEnhance
 import edge_tts
 
 LOCK = (
-    "3D Blender render style cartoon illustration, smooth glossy white stickman character "
-    "with large expressive black eyes, wearing a bright red varsity jacket with white sleeves "
-    "and black sneakers, Pixar-inspired soft global illumination, vibrant colors, 16:9 -- "
+    "3D Blender render style cartoon illustration, main character Leo is a smooth glossy white stickman "
+    "with large expressive black eyes wearing a bright red varsity jacket with white sleeves and black sneakers, "
+    "interacting with other colorful 3D stylized cartoon characters, Pixar-inspired soft global illumination, vibrant colors, 16:9 -- "
 )
+
+VOICE_MAP = {
+    "NARRATOR": ("fr-FR-HenriNeural", "+3%"),
+    "MALE": ("fr-FR-RemyMultilingualNeural", "+0%"),
+    "MALE_2": ("fr-FR-AlainNeural", "-2%"),
+    "FEMALE": ("fr-FR-DeniseNeural", "+0%"),
+}
 
 
 async def make_audio(scenes, out_dir):
     files = []
     for i, s in enumerate(scenes):
-        voice = "fr-FR-DeniseNeural" if s.get("speaker") == "FEMALE" else "fr-FR-HenriNeural"
-        rate = "+3%" if s.get("speaker") == "NARRATOR" else "+0%"
+        voice, rate = VOICE_MAP.get(s.get("speaker"), ("fr-FR-HenriNeural", "+2%"))
         path = os.path.join(out_dir, f"a_{i:03d}.mp3")
         await edge_tts.Communicate(s["text"], voice, rate=rate).save(path)
         files.append(path)
@@ -27,7 +33,7 @@ async def make_audio(scenes, out_dir):
 def make_images(scenes, out_dir):
     files = []
     for i, s in enumerate(scenes):
-        q = urllib.parse.quote(LOCK + s.get("visual_en", "Leo standing in a city street"))
+        q = urllib.parse.quote(LOCK + s.get("visual_en", "Leo talking with another character in a city street"))
         url = f"https://pollinations.ai{q}?width=1280&height=720&nologo=true&seed={3000+i}"
         path = os.path.join(out_dir, f"i_{i:03d}.jpg")
         ok = False
