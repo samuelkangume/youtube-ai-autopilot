@@ -1,0 +1,46 @@
+name: French 3D Series Automation (Channel 22)
+
+on:
+  schedule:
+    - cron: '0 15 * * *' # Runs daily at 15:00 UTC (18:00 EAT / 17:00 Paris time)
+  workflow_dispatch:       # Lets you trigger Episode 1 manually right now from your phone
+
+permissions:
+  contents: write          # Needed to save episode_state.json for tomorrow's episode
+
+jobs:
+  build_and_upload_french:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install edge-tts Pillow requests google-generativeai google-api-python-client google-auth
+
+      - name: Generate and Upload French 3D Episode
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN_22: ${{ secrets.YT_REFRESH_TOKEN_22 }}
+          SELAR_PRODUCT_LINK: ${{ secrets.SELAR_PRODUCT_LINK }}
+        run: python french_main.py
+
+      - name: Save Episode State for Tomorrow
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add episode_state.json
+          git commit -m "Update French series episode counter" || exit 0
+          git push
+
