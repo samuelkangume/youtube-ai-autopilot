@@ -5,50 +5,57 @@ import google.generativeai as genai
 genai.configure(api_key=os.environ["GEMINI_API_KEY"])
 model = genai.GenerativeModel("gemini-3.5-flash-lite")
 
-THEMES = [
-    "Et si ta propre famille te chassait le jour de ton mariage sans savoir que tu possédais leur maison ?",
-    "Et si ta fiancée te quittait pour ton meilleur ami juste avant que tu ne deviennes milliardaire ?",
-    "Et si tu découvrais que tes parents avaient échangé ton identité avec celle de ton frère à la naissance ?",
-    "Et si tu faisais semblant d'être pauvre pendant 5 ans pour tester qui t'aime vraiment dans ta famille ?",
-    "Et si le sans-abri que tu as aidé sous la pluie était en réalité le père secret de ton patron ?"
+VIRAL_FAMILY_SECRETS = [
+    "What If Your GRANDMA Had Been Secretly Training You for 20 YEARS… and YOU Had No Idea?",
+    "What If Your DAD Had Been Secretly Training You Since Birth… and YOU Only Found Out at 16?",
+    "What If Your MOM Made You Wear Shoes That Get 1 KILO Heavier Every DAY for 10 Years?",
+    "What If Your GRANDPA Secretly Trained You in a Mountain Village… and You Became SUPERHUMAN?",
+    "What If Your PARENTS Pretended to Be Poor While Secretly Raising You to Beat the World's Best?"
 ]
 
-LANGS = ["en", "es", "pt", "hi", "de", "it", "ar", "ja", "ko", "id", "ru", "tr"]
-
+LANGS = ["fr", "es", "pt", "hi", "de", "it", "ar", "ja", "ko", "id", "ru", "tr"]
 
 def build_script(ep, cliffhanger):
-    hook = THEMES[(ep - 1) % len(THEMES)]
+    hook = VIRAL_FAMILY_SECRETS[(ep - 1) % len(VIRAL_FAMILY_SECRETS)]
     acts = [
-        ("Acte 1 (650 mots)", f"Commence par '{hook}' lié à: {cliffhanger}. Dis dans les 10 premières secondes: 'La réponse à la toute dernière minute va te glacer le sang.'"),
-        ("Acte 2 (700 mots)", "Fais dialoguer Léo (MALE) avec sa fiancée ou sa mère (FEMALE) et son frère ou patron (MALE_2) autour d'une trahison."),
-        ("Acte 3 (700 mots)", "Ajoute trois rebondissements et des disputes intenses entre Léo et les autres personnages."),
-        ("Acte 4 (700 mots)", "Révèle enfin la réponse choquante à la question du début face à toute la famille réunie."),
-        ("Acte 5 (450 mots)", "Termine sur un mystère irrésistible entre Léo et un personnage mystérieux pour l'épisode de demain.")
+        ("Act 1: 0:00 Hook + Baby/Childhood Origin (650 words)",
+         f"Write in SECOND-PERSON POV ('You'). Start with '{hook}' connected to: {cliffhanger}. "
+         "Open with a dramatic public moment at age 15 where you accidentally show superhuman strength, then rewind to when you were a baby/kid and Grandma/Dad/Mom started sneaking secret heavy weights into your daily toys and chores."),
+        ("Act 2: The Absurd Daily Chores (700 words)",
+         "Show you growing up from age 5 to 12 doing crazy disguised training (e.g. a 250kg broom, a 500kg water bucket, weighted backpack) while thinking it's totally normal. Include funny, fast-paced dialogue between YOU (MALE), Grandma/Mom (FEMALE), and Dad/Grandpa (MALE_2)."),
+        ("Act 3: School Life & Hidden Power (700 words)",
+         "At high school, bullies or a rival challenge you, thinking you are weak. You accidentally break records or lift something impossible without realizing your own strength."),
+        ("Act 4: The Secret Basement / Shocking Reveal (700 words)",
+         "In the final minutes, you discover the hidden training room or scale the objects, realizing the truth behind the opening question—followed by a massive public rescue or showdown."),
+        ("Act 5: Tomorrow's Episode Cliffhanger (450 words)",
+         "End with a mysterious rival family member or stranger appearing at your door who knows your family's secret training method.")
     ]
     scenes = []
-    ctx = f"Épisode {ep}. Précédent: {cliffhanger}"
+    ctx = f"Episode {ep}. Previous note: {cliffhanger}"
     for title, inst in acts:
         prompt = (
-            f"Scénariste viral YouTube français (style TOI). Contexte: {ctx}. Écris {title}. {inst} "
-            "Découpe en 18-20 scènes courtes (35-45 mots). Alterne NARRATOR, MALE (Léo), MALE_2 (autre homme), FEMALE (femme). "
-            "Dans 'visual_en', décris TOUJOURS Léo en train d'interagir avec les autres personnages 3D (ex: 'Leo arguing face to face with an angry woman in a pink dress and a man in a black suit'). "
-            "Réponds UNIQUEMENT en tableau JSON valide: [{\"speaker\":\"MALE\",\"text\":\"...\",\"visual_en\":\"...\"}]"
+            f"Viral TOI-style YouTube animator scriptwriter in English (second-person 'YOU' POV). Context: {ctx}. Write {title}. {inst} "
+            "Break into 20-24 punchy, fast-paced scenes (25-35 words each). Alternate NARRATOR, MALE (You/Leo), MALE_2 (Dad/Grandpa/Rival), FEMALE (Grandma/Mom). "
+            "In 'visual_en', ALWAYS describe the main character (smooth glossy 3D white round-headed boy in a red varsity jacket) interacting with expressive 3D cartoon family members (Grandma, Dad, Mom) in vibrant scenes. "
+            "Reply ONLY as a valid JSON array: [{\"speaker\":\"NARRATOR\",\"text\":\"...\",\"visual_en\":\"...\"}]"
         )
         res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
         part = json.loads(res.text, strict=False)
         scenes.extend(part)
-        ctx = f"Dernière scène: {part[-1]['text']}"
+        ctx = f"Last scene: {part[-1]['text']}"
 
-    t_prompt = f"Titre YouTube viral en français (max 60 caractères) commençant par 'Et si...' avec '(Épisode {ep})' sur: {hook}. Réponds juste le titre."
+    t_prompt = f"Viral TOI-style YouTube title in English (max 65 chars) with ALL-CAPS power words based on: {hook}. Reply ONLY with the title."
     video_title = model.generate_content(t_prompt).text.strip().replace('"', '')
-    return video_title, scenes
 
+    q_prompt = f"Write ONE short, funny, viral pinned comment question (like 'How many days would you last in those shoes? 😂🤣') based on this story: {hook}. Reply ONLY with the comment text."
+    pin_question = model.generate_content(q_prompt).text.strip().replace('"', '')
+    return video_title, scenes, pin_question
 
 def translate_metadata(title, desc):
     prompt = (
-        f"Translate this French YouTube title and description into {json.dumps(LANGS)}. "
+        f"Translate this English YouTube title and description into {json.dumps(LANGS)}. "
         f"Title: {title}\nDescription: {desc}\n"
-        "Return ONLY valid JSON: {\"en\": {\"title\": \"...\", \"description\": \"...\"}}"
+        "Return ONLY valid JSON: {\"fr\": {\"title\": \"...\", \"description\": \"...\"}}"
     )
     try:
         res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
