@@ -27,7 +27,7 @@ def save_state(state):
 def get_youtube():
     creds = Credentials(
         token=None,
-        refresh_token=os.environ["YT_REFRESH_22"],
+        refresh_token=os.environ["YT_REFRESH_TOKEN_22"],
         token_uri="https://googleapis.com",
         client_id=os.environ["YOUTUBE_CLIENT_ID"],
         client_secret=os.environ["YOUTUBE_CLIENT_SECRET"],
@@ -62,11 +62,15 @@ def main():
     localizations = translate_metadata(title, description)
 
     with tempfile.TemporaryDirectory() as out_dir:
+        print("Generating voices...")
         audios = asyncio.run(make_audio(scenes, out_dir))
+        print("Generating Cloudflare 3D scenes...")
         images, ref = make_images(scenes, cast, out_dir)
         thumb = make_thumbnail(outline, ref, images[0], out_dir)
+        print("Rendering 3D video...")
         video_path = compile_video(images, audios, out_dir, scenes, final_mp4="episode.mp4")
 
+        print("Uploading to YouTube...")
         youtube = get_youtube()
         body = {
             "snippet": {
@@ -106,6 +110,7 @@ def main():
 
     used.append(premise)
     save_state({"episode": ep + 1, "used": used[-50:]})
+    print("Done!")
 
 
 if __name__ == "__main__":
