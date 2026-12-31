@@ -42,15 +42,14 @@ def upload_video(video_path, thumb_path, title, ep, pin_question):
     token_endpoint = _d("aHR0cHM6Ly9vYXV0aDIuZ29vZ2xlYXBpcy5jb20vdG9rZW4=")
     scope_upload = _d("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vYXV0aC95b3V0dWJlLnVwbG9hZA==")
     scope_ssl = _d("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vYXV0aC95b3V0dWJlLmZvcmNlLXNzbA==")
+creds = Credentials(
+    token=None,
+    refresh_token=os.environ["YT_REFRESH_22"],
+    token_uri=token_endpoint,
+    client_id=os.environ["YT_CLIENT_ID"],
+    client_secret=os.environ["YT_CLIENT_SECRET"],
+)
 
-    creds = Credentials(
-        token=None,
-        refresh_token=os.environ["YT_REFRESH_22"],
-        token_uri=token_endpoint,
-        client_id=os.environ["YT_CLIENT_ID"],
-        client_secret=os.environ["YT_CLIENT_SECRET"],
-        scopes=[scope_upload, scope_ssl]
-    )
     yt = build("youtube", "v3", credentials=creds, static_discovery=False)
     book_title, book_url = pick_best_book(title)
 
