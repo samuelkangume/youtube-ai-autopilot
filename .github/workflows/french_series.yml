@@ -30,11 +30,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
-          python -m pip install google-genai edge-tts gTTS requests Pillow google-api-python-client google-auth
+          python -m pip install google-genai edge-tts gTTS requests Pillow google-api-python-client google-auth fpdf2 python-docx
 
       - name: Generate and upload French 3D episode
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YT_REFRESH_TOKEN_22: ${{ secrets.YT_REFRESH_22 }}
