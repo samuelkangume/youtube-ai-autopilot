@@ -51,4 +51,4 @@ jobs:
           git add episode_state.json
           git commit -m "Update French series episode counter" || exit 0
           git pull --rebase
-          -m push
+          git push
