@@ -1,4 +1,4 @@
-name: French 3D Series Automation (Channel 22)
+name: French 3D Series Automation (Channel 23)
 
 on:
   schedule:
@@ -8,10 +8,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: french-series-channel-23
+  cancel-in-progress: false
+
 jobs:
   build_and_upload_french:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
 
     steps:
       - name: Checkout repository
@@ -22,21 +26,24 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg and Python dependencies
+      - name: Install FFmpeg, fonts and Python packages
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install edge-tts gTTS numpy Pillow requests google-generativeai google-api-python-client google-auth
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install -r requirements.txt
 
-      - name: Generate and Upload French 3D Episode
+      - name: Generate and upload French 3D episode
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          YT_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YT_REFRESH_22: ${{ secrets.YT_REFRESH_22 }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN_22: ${{ secrets.YT_REFRESH_22 }}
           SELAR_PRODUCT_LINK: ${{ secrets.SELAR_PRODUCT_LINK }}
+          PRIVACY: ${{ vars.PRIVACY || 'private' }}
+          USE_GEMINI_IMAGES: ${{ vars.USE_GEMINI_IMAGES || '0' }}
         run: python french_main.py
 
-      - name: Save Episode State for Tomorrow
+      - name: Save episode state for tqomorrow
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
