@@ -1,119 +1,170 @@
 import os
 import json
 import asyncio
+import traceback
+from pathlib import Path
 from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
-from fr_story import build_script, translate_metadata
-from fr_media import make_audio, make_images, make_thumbnail, compile_video
 
-OUT_DIR = "build_fr"
-STATE_FILE = "episode_state.json"
-BOOKS_FILE = "books.json"
-os.makedirs(OUT_DIR, exist_ok=True)
+# Import your story and media helpers
+try:
+    from fr_story import generate_episode_script
+    from fr_media import build_episode_video
+except ImportError:
+    from src.fr_story import generate_episode_script
+    from src.fr_media import build_episode_video
 
-def pick_best_book(story_title):
-    default_url = os.environ.get("SELAR_PRODUCT_LINK", "https://selar.co")
-    if not os.path.exists(BOOKS_FILE):
-        return "Leo's Complete Psychological & Mindset Guide", default_url
-    with open(BOOKS_FILE, "r", encoding="utf-8") as f:
-        books = json.load(f)
-    if not books:
-        return "Leo's Complete Psychological & Mindset Guide", default_url
-    title_lower = story_title.lower()
-    best_book = books[0]
-    best_score = -1
-    for book in books:
-        keywords = [k.strip().lower() for k in book.get("topics", "").split(",") if k.strip()]
-        score = sum(1 for kw in keywords if kw in title_lower)
-        if score > best_score:
-            best_score = score
-            best_book = book
-    return best_book["title"], best_book["url"]
+STATE_FILE = Path("episode_state.json")
+BOOKS_FILE = Path("books.json")
+OUTPUT_VIDEO = Path("final_episode.mp4")
 
-def post_engagement_comment(yt, video_id, question_text):
+def load_state():
+    if STATE_FILE.exists():
+        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    return {"episode": 1, "history": []}
+
+def save_state(state):
+    STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+
+def get_book_cta(topic_tags):
+    if not BOOKS_FILE.exists():
+        return ""
     try:
-        yt.commentThreads().insert(
+        books = json.loads(BOOKS_FILE.read_text(encoding="utf-8"))
+        for item in books:
+            keywords = [k.lower() for k in item.get("keywords", [])]
+            if any(tag.lower() in keywords for tag in topic_tags):
+                return f"\n\n📘 {item.get('title', 'Get the Full Guide')}: {item.get('url', '')}"
+        if books:
+            default_item = books[0]
+            return f"\n\n📘 {default_item.get('title', 'Get the Full Guide')}: {default_item.get('url', '')}"
+    except Exception:
+        pass
+    return ""
+
+def get_youtube_service():
+    client_id = os.environ.get("YT_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("YT_CLIENT_SECRET", "").strip()
+    refresh_token = os.environ.get("YT_REFRESH_TOKEN_22", "").strip()
+
+    if not all([client_id, client_secret, refresh_token]):
+        raise RuntimeError(
+            "Missing YouTube OAuth secrets! Check YT_CLIENT_ID, YT_CLIENT_SECRET, and YT_REFRESH_TOKEN_22 in GitHub Secrets."
+        )
+
+    # Full URLs are mandatory here so Google OAuth does not hit '/' and throw a 404
+    creds = Credentials(
+        token=None,
+        refresh_token=refresh_token,
+        token_uri="https://googleapis.com",
+        client_id=client_id,
+        client_secret=client_secret,
+        scopes=[
+            "https://googleapis.com",
+            "https://googleapis.com",
+        ],
+    )
+    creds.refresh(Request())
+    return build("youtube", "v3", credentials=creds, static_discovery=False)
+
+def upload_video(youtube, video_path, episode_data, cta_text):
+    title = episode_data.get("title", "What If You Kept A Secret From Your Family?")[:95]
+    base_desc = episode_data.get("description", "")
+    full_description = f"{base_desc}{cta_text}\n\n#WhatIf #Storytime #Animation".strip()
+    tags = episode_data.get("tags", ["what if", "storytime", "animation", "3d story"])
+    localizations = episode_data.get("localizations", {})
+
+    body = {
+        "snippet": {
+            "title": title,
+            "description": full_description,
+            "tags": tags[:15],
+            "categoryId": "24",  # Entertainment
+            "defaultLanguage": "en",
+            "defaultAudioLanguage": "en",
+        },
+        "status": {
+            "privacyStatus": "unlisted",
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+
+    if localizations:
+        body["localizations"] = localizations
+
+    media = MediaFileUpload(str(video_path), chunksize=5 * 1024 * 1024, resumable=True, mimetype="video/mp4")
+    request = youtube.videos().insert(
+        part="snippet,status" + (",localizations" if localizations else ""),
+        body=body,
+        media_body=media,
+    )
+
+    response = None
+    while response is None:
+        status, response = request.next_chunk()
+        if status:
+            print(f"Upload progress: {int(status.progress() * 100)}%")
+
+    video_id = response["id"]
+    print(f"Uploaded successfully! Video ID: {video_id}")
+
+    # Post pinned/engagement comment
+    pinned_question = episode_data.get("pinned_comment", "What would YOU have done in this situation? Comment below!")
+    try:
+        youtube.commentThreads().insert(
             part="snippet",
             body={
                 "snippet": {
                     "videoId": video_id,
                     "topLevelComment": {
-                        "snippet": {
-                            "textOriginal": question_text
-                        }
-                    }
+                        "snippet": {"textOriginal": f"{pinned_question}{cta_text}"}
+                    },
                 }
-            }
+            },
         ).execute()
-        print(f"Posted engagement comment ready to pin: {question_text}")
-    except Exception as e:
-        print(f"Comment note (ensure youtube.force-ssl scope is enabled): {e}")
+        print("Engagement comment posted.")
+    except Exception as comment_err:
+        print(f"Warning: Could not post comment (non-fatal): {comment_err}")
 
-def upload_video(video_path, thumb_path, title, ep, pin_question):
-    creds = Credentials(
-        token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN_22"],
-        token_uri="https://googleapis.com",
-        client_id=os.environ["YT_CLIENT_ID"],
-        client_secret=os.environ["YT_CLIENT_SECRET"],
-    )
-    yt = build("youtube", "v3", credentials=creds)
-    book_title, book_url = pick_best_book(title)
+    return video_id
 
-    desc = (
-        f"📖 Unlock {book_title} — 10 Psychological Rules to Protect Your Heart, Money & Dignity:\n"
-        f"👉 Download the complete guide here: {book_url}\n\n"
-        f"What if your own family had been secretly training you since birth without you knowing? Stay until the very last minute to see the shocking reveal!\n"
-        f"🔔 Subscribe so you don't miss tomorrow's episode!\n\n"
-        f"#whatif #toi #animation #3danimation #storytime #secrettraining #family #superhuman"
-    )
-    locs = translate_metadata(title[:95], desc)
+def main():
+    state = load_state()
+    ep_num = state.get("episode", 1)
+    print(f"=== Starting Episode {ep_num} ===")
 
-    body = {
-        "snippet": {
-            "title": title[:95],
-            "description": desc,
-            "tags": ["what if", "toi", "3d animation", "storytime", "secret training", "grandma", "dad", "animated story"],
-            "categoryId": "24",
-            "defaultLanguage": "en",
-            "defaultAudioLanguage": "en"
-        },
-        "localizations": locs,
-        "status": {
-            "privacyStatus": "unlisted",
-            "selfDeclaredMadeForKids": False
-        }
-    }
+    # 1. Generate script & localized metadata
+    episode_data = generate_episode_script(ep_num, state.get("history", []))
 
-    req = yt.videos().insert(
-        part="snippet,localizations,status",
-        body=body,
-        media_body=MediaFileUpload(video_path, chunksize=-1, resumable=True)
-    )
-    res = req.execute()
-    vid_id = res["id"]
-    yt.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload(thumb_path)).execute()
-    post_engagement_comment(yt, vid_id, pin_question)
-    print(f"Uploaded Episode {ep} ({len(locs)} languages): https://youtu.be/{vid_id}")
+    # 2. Build audio + 3D-style video
+    if asyncio.iscoroutinefunction(build_episode_video):
+        asyncio.run(build_episode_video(episode_data, str(OUTPUT_VIDEO)))
+    else:
+        build_episode_video(episode_data, str(OUTPUT_VIDEO))
+
+    if not OUTPUT_VIDEO.exists():
+        raise FileNotFoundError(f"Rendered video not found at {OUTPUT_VIDEO}")
+
+    # 3. Authenticate & Upload to YouTube
+    cta_text = get_book_cta(episode_data.get("tags", []))
+    youtube = get_youtube_service()
+    video_id = upload_video(youtube, OUTPUT_VIDEO, episode_data, cta_text)
+
+    # 4. Update episode state for next run
+    state["episode"] = ep_num + 1
+    history = state.get("history", [])
+    history.append(episode_data.get("title", f"Episode {ep_num}"))
+    state["history"] = history[-20:]
+    state["last_video_id"] = video_id
+    save_state(state)
+    print(f"=== Finished Episode {ep_num} ===")
 
 if __name__ == "__main__":
-    with open(STATE_FILE, "r", encoding="utf-8") as f:
-        state = json.load(f)
-    ep = state["episode"]
-    print(f"Starting Episode {ep}...")
-    title, scenes, pin_question = build_script(ep, state["last_cliffhanger"])
-    print(f"Generated {len(scenes)} scenes. Title: {title}")
-    audios = asyncio.run(make_audio(scenes, OUT_DIR))
-    images = make_images(scenes, OUT_DIR)
-    thumb = make_thumbnail(images[1], images[-3])
-    video = compile_video(images, audios, OUT_DIR, scenes=scenes)
-    upload_video(video, thumb, title, ep, pin_question)
-
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(
-            {"episode": ep + 1, "last_cliffhanger": scenes[-1]["text"]},
-            f,
-            ensure_ascii=False,
-            indent=2
-        )
+    try:
+        main()
+    except Exception as e:
+        print("FATAL ERROR:")
+        traceback.print_exc()
+        raise
