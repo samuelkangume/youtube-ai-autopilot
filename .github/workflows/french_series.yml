@@ -32,7 +32,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN_22: ${{ secrets.YT_REFRESH_TOKEN_22 }}
+          YT_REFRESH_TOKEN_22: ${{ secrets.YT_REFRESH_23 }}
           SELAR_PRODUCT_LINK: ${{ secrets.SELAR_PRODUCT_LINK }}
         run: python french_main.py
 
