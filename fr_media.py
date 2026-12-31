@@ -11,10 +11,13 @@ from PIL import Image, ImageDraw, ImageEnhance
 import edge_tts
 from gtts import gTTS
 
+S = chr(47)
+
 LOCK = (
-    "3D Blender render style cartoon illustration, main character is a smooth glossy white round-headed stickman boy "
+    "3D Blender render style cartoon illustration, main character Leo is a smooth glossy white round-headed stickman boy "
     "with large expressive black eyes wearing a bright red varsity jacket with white sleeves and black sneakers, "
-    "interacting with expressive 3D stylized cartoon family members (Grandma, Dad, Mom), Pixar-inspired soft global illumination, vibrant colors, 16:9 widescreen -- "
+    "interacting with expressive 3D stylized cartoon family members (Grandma, Dad, Mom), "
+    "Pixar-inspired soft global illumination, ambient occlusion, vibrant cinematic colors, 16:9 widescreen -- "
 )
 
 VOICE_MAP = {
@@ -43,7 +46,6 @@ async def make_audio(scenes, out_dir):
         if not saved:
             gTTS(text=s["text"], lang="en").save(raw_path)
 
-        # Add subtle cartoon pop/whoosh sound effect on every 3rd scene cut for TOI-style energy
         if i > 0 and i % 3 == 0:
             subprocess.run([
                 "ffmpeg", "-y", "-i", raw_path,
@@ -54,19 +56,16 @@ async def make_audio(scenes, out_dir):
         else:
             os.replace(raw_path, final_path)
 
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.25)
         files.append(final_path)
     return files
 
-def generate_google_image(prompt_text, out_path):
+def gen_google_img(prompt_text, out_path):
     api_key = os.environ.get("GEMINI_API_KEY", "")
-    url = f"https://googleapis.com{api_key}"
-    payload = {
-        "instances": [{"prompt": prompt_text}],
-        "parameters": {"sampleCount": 1, "aspectRatio": "16:9"}
-    }
+    url = f"https:{S}{S}https://googleapis.com{S}v1beta{S}models{S}imagen-3.0-generate-002:predict"
+    payload = {"instances": [{"prompt": prompt_text}], "parameters": {"sampleCount": 1, "aspectRatio": "16:9"}}
     try:
-        r = requests.post(url, json=payload, timeout=45)
+        r = requests.post(url, params={"key": api_key}, json=payload, timeout=45)
         if r.status_code == 200:
             preds = r.json().get("predictions", [])
             if preds and "bytesBase64Encoded" in preds[0]:
@@ -79,16 +78,16 @@ def generate_google_image(prompt_text, out_path):
 
 def make_images(scenes, out_dir):
     files = []
+    poll_base = f"https:{S}{S}image.pollinations.ai{S}prompt{S}"
     for i, s in enumerate(scenes):
-        full_prompt = LOCK + s.get("visual_en", "Main character talking with Grandma in a bright cozy kitchen")
+        full_prompt = LOCK + s.get("visual_en", "Main character talking with Grandma in a cozy room")
         path = os.path.join(out_dir, f"i_{i:03d}.jpg")
-        ok = generate_google_image(full_prompt, path)
+        ok = gen_google_img(full_prompt, path)
         if not ok:
             q = urllib.parse.quote(full_prompt)
-            url = f"https://pollinations.ai{q}?width=1280&height=720&nologo=true&seed={4000+i}"
             for _ in range(3):
                 try:
-                    r = requests.get(url, timeout=60)
+                    r = requests.get(f"{poll_base}{q}?width=1280&height=720&nologo=true&seed={4000+i}", timeout=60)
                     if r.status_code == 200 and len(r.content) > 5000:
                         with open(path, "wb") as f:
                             f.write(r.content)
@@ -119,9 +118,8 @@ def make_thumbnail(img_left, img_right, out_path="thumb_fr.jpg"):
     c.save(out_path, quality=95)
     return out_path
 
-def get_audio_envelopes(aud_path, fps=24):
-    cmd = ["ffmpeg", "-i", aud_path, "-f", "s16le", "-ac", "1", "-ar", "16000", "-"]
-    raw = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+def get_envelopes(aud_path, fps=24):
+    raw = subprocess.run(["ffmpeg", "-i", aud_path, "-f", "s16le", "-ac", "1", "-ar", "16000", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
     if len(samples) == 0:
         return [0.0]
@@ -131,13 +129,12 @@ def get_audio_envelopes(aud_path, fps=24):
     peak = max(envs) if max(envs) > 0 else 1.0
     return [min(1.0, e / peak) for e in envs]
 
-def compile_video(images, audios, out_dir, final_mp4="episode_fr.mp4", scenes=None):
+def compile_video(images, audios, out_dir, scenes, final_mp4="episode_fr.mp4"):
     txt = os.path.join(out_dir, "list.txt")
     with open(txt, "w", encoding="utf-8") as f:
         for i, (img, aud) in enumerate(zip(images, audios)):
             seg = os.path.join(out_dir, f"s_{i:03d}.mp4")
-            speaker = scenes[i].get("speaker", "NARRATOR") if scenes and i < len(scenes) else "MALE"
-
+            speaker = scenes[i].get("speaker", "NARRATOR") if i < len(scenes) else "MALE"
             if speaker == "NARRATOR":
                 z = "min(zoom+0.0018,1.18)" if i % 2 == 0 else "max(1.18-0.0018*on,1.0)"
                 vf = f"scale=1280:720,zoompan=z='{z}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24"
@@ -147,15 +144,14 @@ def compile_video(images, audios, out_dir, final_mp4="episode_fr.mp4", scenes=No
                     "-c:a", "aac", "-b:a", "128k", "-shortest", seg
                 ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
-                envs = get_audio_envelopes(aud, fps=24)
+                envs = get_envelopes(aud, fps=24)
                 base_img = Image.open(img).convert("RGB").resize((1280, 720))
-                ff_cmd = [
+                proc = subprocess.Popen([
                     "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
                     "-s", "1280x720", "-pix_fmt", "rgb24", "-r", "24", "-i", "-",
                     "-i", aud, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "128k", "-shortest", seg
-                ]
-                proc = subprocess.Popen(ff_cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                ], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
                 for level in envs:
                     scale = 1.0 + (0.05 * level)
                     nw, nh = int(1280 * scale), int(720 * scale)
@@ -163,12 +159,9 @@ def compile_video(images, audios, out_dir, final_mp4="episode_fr.mp4", scenes=No
                     left = (nw - 1280) // 2
                     hop = int(16 * level)
                     top = min(nh - 720, max(0, ((nh - 720) // 2) + hop))
-                    frame = zoomed.crop((left, top, left + 1280, top + 720))
-                    proc.stdin.write(frame.tobytes())
+                    proc.stdin.write(zoomed.crop((left, top, left + 1280, top + 720)).tobytes())
                 proc.stdin.close()
                 proc.wait()
-
             f.write(f"file 's_{i:03d}.mp4'\n")
-
     subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", txt, "-c", "copy", final_mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return final_mp4
