@@ -45,7 +45,7 @@ def upload_video(video_path, thumb_path, title, ep, pin_question):
 
     creds = Credentials(
         token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN_22"],
+        refresh_token=os.environ["YT_REFRESH_TOKEN_23"],
         token_uri=token_endpoint,
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
