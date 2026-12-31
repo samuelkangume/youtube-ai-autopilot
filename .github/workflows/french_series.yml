@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
-          pip install -r requirements.txt
+          python -m pip install google-genai edge-tts gTTS requests Pillow google-api-python-client google-auth
 
       - name: Generate and upload French 3D episode
         env:
@@ -43,10 +43,12 @@ jobs:
           USE_GEMINI_IMAGES: ${{ vars.USE_GEMINI_IMAGES || '0' }}
         run: python french_main.py
 
-      - name: Save episode state for tqomorrow
+      - name: Save episode state for tomorrow
+        if: success()
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           git add episode_state.json
           git commit -m "Update French series episode counter" || exit 0
-          git push
+          git pull --rebase
+          -m push
