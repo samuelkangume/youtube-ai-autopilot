@@ -1,65 +1,140 @@
 import os
 import json
-import google.generativeai as genai
+import time
+from google import genai
+from google.genai import types
 
-genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-model = genai.GenerativeModel("gemini-3.5-flash-lite")
+client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+TEXT_MODEL = os.environ.get("TEXT_MODEL", "gemini-3.5-flash-lite")
 
-VIRAL_FAMILY_SECRETS = [
-    "What If Your GRANDMA Had Been Secretly Training You for 20 YEARS… and YOU Had No Idea?",
-    "What If Your DAD Had Been Secretly Training You Since Birth… and YOU Only Found Out at 16?",
-    "What If Your MOM Made You Wear Shoes That Get 1 KILO Heavier Every DAY for 10 Years?",
-    "What If Your GRANDPA Secretly Trained You in a Mountain Village… and You Became SUPERHUMAN?",
-    "What If Your PARENTS Pretended to Be Poor While Secretly Raising You to Beat the World's Best?"
+HERO = "Kazi"
+LANGS = ["fr", "es", "pt", "hi", "de", "it", "ar", "ja", "ko", "id", "ru", "tr", "vi", "sw"]
+
+PREMISES = [
+    "What if every lie you told made your shadow grow bigger?",
+    "What if your grandma's old radio played tomorrow's news?",
+    "What if you had only 100 words left to speak in your whole life?",
+    "What if your phone battery was your life battery?",
+    "What if you could stop time, but you aged while it was stopped?",
+    "What if everyone in the world forgot you except your little sister?",
+    "What if you could see the price of everything, even friendship?",
+    "What if gravity switched off only for you?",
 ]
 
-LANGS = ["fr", "es", "pt", "hi", "de", "it", "ar", "ja", "ko", "id", "ru", "tr"]
 
-def build_script(ep, cliffhanger):
-    hook = VIRAL_FAMILY_SECRETS[(ep - 1) % len(VIRAL_FAMILY_SECRETS)]
-    acts = [
-        ("Act 1: 0:00 Hook + Baby/Childhood Origin (650 words)",
-         f"Write in SECOND-PERSON POV ('You'). Start with '{hook}' connected to: {cliffhanger}. "
-         "Open with a dramatic public moment at age 15 where you accidentally show superhuman strength, then rewind to when you were a baby/kid and Grandma/Dad/Mom started sneaking secret heavy weights into your daily toys and chores."),
-        ("Act 2: The Absurd Daily Chores (700 words)",
-         "Show you growing up from age 5 to 12 doing crazy disguised training (e.g. a 250kg broom, a 500kg water bucket, weighted backpack) while thinking it's totally normal. Include funny, fast-paced dialogue between YOU (MALE), Grandma/Mom (FEMALE), and Dad/Grandpa (MALE_2)."),
-        ("Act 3: School Life & Hidden Power (700 words)",
-         "At high school, bullies or a rival challenge you, thinking you are weak. You accidentally break records or lift something impossible without realizing your own strength."),
-        ("Act 4: The Secret Basement / Shocking Reveal (700 words)",
-         "In the final minutes, you discover the hidden training room or scale the objects, realizing the truth behind the opening question—followed by a massive public rescue or showdown."),
-        ("Act 5: Tomorrow's Episode Cliffhanger (450 words)",
-         "End with a mysterious rival family member or stranger appearing at your door who knows your family's secret training method.")
-    ]
-    scenes = []
-    ctx = f"Episode {ep}. Previous note: {cliffhanger}"
-    for title, inst in acts:
-        prompt = (
-            f"Viral TOI-style YouTube animator scriptwriter in English (second-person 'YOU' POV). Context: {ctx}. Write {title}. {inst} "
-            "Break into 20-24 punchy, fast-paced scenes (25-35 words each). Alternate NARRATOR, MALE (You/Leo), MALE_2 (Dad/Grandpa/Rival), FEMALE (Grandma/Mom). "
-            "In 'visual_en', ALWAYS describe the main character (smooth glossy 3D white round-headed boy in a red varsity jacket) interacting with expressive 3D cartoon family members (Grandma, Dad, Mom) in vibrant scenes. "
-            "Reply ONLY as a valid JSON array: [{\"speaker\":\"NARRATOR\",\"text\":\"...\",\"visual_en\":\"...\"}]"
+def clean_tags(text):
+    return str(text).replace("<", "").replace(">", "")
+
+
+def ask(prompt, as_json=True, tries=4):
+    last = None
+    for n in range(tries):
+        try:
+            cfg = types.GenerateContentConfig(response_mime_type="application/json") if as_json else None
+            res = client.models.generate_content(model=TEXT_MODEL, contents=prompt, config=cfg)
+            return json.loads(res.text, strict=False) if as_json else res.text.strip()
+        except Exception as e:
+            last = e
+            time.sleep(10 * (n + 1))
+    raise RuntimeError(f"Gemini failed after {tries} tries: {last}")
+
+
+def make_outline(premise, used):
+    return ask(
+        "You plan an original 20-minute animated 'What If' story in simple English, second person ('you'). "
+        f"The viewer IS the hero, {HERO}, age 15. Premise: {premise}\n"
+        f"Do not copy any existing channel's story. Avoid these earlier stories: {used[-20:]}.\n"
+        "Rules: the first sentence drops us into danger or shock. One big question is opened in the first "
+        "15 seconds and ANSWERED clearly in act 5. Every act ends on a new smaller question. Include real "
+        "emotion (fear, shame, love, sacrifice, victory), one surprise twist, and family the viewer cares about.\n"
+        'Return JSON: {"title": "max 65 chars, catchy, with ALL-CAPS power words", "thumb_text": "2-4 words", '
+        '"thumb_visual": "one dramatic moment", "big_question": "...", "answer": "...", '
+        '"acts": ["beats of act 1", "act 2", "act 3", "act 4", "act 5"], '
+        '"cast": "exact looks of every side character", "pin_question": "short question viewers want to answer"}'
+    )
+
+
+def write_act(outline, n, previous, fix=""):
+    scenes = ask(
+        f"Write act {n + 1} of 5 of this story.\n"
+        f"Plan: {json.dumps(outline, ensure_ascii=False)}\n"
+        f"Previous lines: {previous}\n{fix}\n"
+        "Write 22 scenes, 26-32 words each. Short punchy sentences. Mostly dialogue and action. No filler. "
+        f"Speakers: NARRATOR, MALE ({HERO}), MALE_2 (older man or rival), FEMALE (mother, grandma, friend). "
+        + ("Scene 1 is a shocking hook under 14 words. " if n == 0 else "")
+        + ("Answer the big question fully, give an emotional ending, then one line inviting a comment. " if n == 4 else "")
+        + "visual: describe only this frame (action, faces, place, camera angle). "
+        "emotion: calm, shock, sad or happy. caption: 0-3 big words on key moments only, otherwise empty.\n"
+        'Return a JSON array: [{"speaker":"","text":"","visual":"","emotion":"","caption":""}]'
+    )
+    if not isinstance(scenes, list):
+        scenes = []
+    good = [s for s in scenes if isinstance(s, dict) and s.get("text")]
+    if len(good) < 15:
+        raise RuntimeError(f"Act {n + 1} came back with only {len(good)} usable scenes")
+    return good
+
+
+def review(outline, acts):
+    text = "\n".join(f"ACT {i + 1}: " + " ".join(s["text"] for s in a) for i, a in enumerate(acts))
+    report = ask(
+        "You are a harsh YouTube retention editor. Score 1-10: hook, curiosity, emotion, no_repetition, payoff. "
+        f"Big question: {outline.get('big_question', '')}\n{text}\n"
+        'Return JSON: {"scores": {"hook": 0, "curiosity": 0, "emotion": 0, "no_repetition": 0, "payoff": 0}, '
+        '"weak_acts": [{"act": 1, "fix": "what to change"}]}'
+    )
+    return report if isinstance(report, dict) else {}
+
+
+def build_script(ep, used):
+    if ep <= len(PREMISES):
+        premise = PREMISES[ep - 1]
+    else:
+        premise = ask(
+            f"Invent one fresh, emotional 'What if you...' premise unlike these: {used[-30:]}. "
+            "Reply with the question only.",
+            as_json=False,
         )
-        res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
-        part = json.loads(res.text, strict=False)
-        scenes.extend(part)
-        ctx = f"Last scene: {part[-1]['text']}"
+    outline = make_outline(premise, used)
 
-    t_prompt = f"Viral TOI-style YouTube title in English (max 65 chars) with ALL-CAPS power words based on: {hook}. Reply ONLY with the title."
-    video_title = model.generate_content(t_prompt).text.strip().replace('"', '')
+    acts = []
+    for n in range(5):
+        prev = " ".join(s["text"] for s in acts[-1][-4:]) if acts else "none"
+        acts.append(write_act(outline, n, prev))
 
-    q_prompt = f"Write ONE short, funny, viral pinned comment question (like 'How many days would you last in those shoes? 😂🤣') based on this story: {hook}. Reply ONLY with the comment text."
-    pin_question = model.generate_content(q_prompt).text.strip().replace('"', '')
-    return video_title, scenes, pin_question
+    report = review(outline, acts)
+    print("Script check:", report.get("scores"))
+    for w in (report.get("weak_acts") or [])[:2]:
+        if not isinstance(w, dict):
+            continue
+        try:
+            n = int(w.get("act", 0)) - 1
+        except (TypeError, ValueError):
+            continue
+        if 0 <= n < 5:
+            prev = " ".join(s["text"] for s in acts[n - 1][-4:]) if n else "none"
+            acts[n] = write_act(outline, n, prev, fix=f"Improve: {w.get('fix', '')}. Keep the same events.")
+
+    scenes = [s for a in acts for s in a]
+    return premise, outline, scenes
+
 
 def translate_metadata(title, desc):
-    prompt = (
-        f"Translate this English YouTube title and description into {json.dumps(LANGS)}. "
-        f"Title: {title}\nDescription: {desc}\n"
-        "Return ONLY valid JSON: {\"fr\": {\"title\": \"...\", \"description\": \"...\"}}"
-    )
     try:
-        res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
-        raw = json.loads(res.text, strict=False)
-        return {k: {"title": v["title"][:95], "description": v["description"][:4500]} for k, v in raw.items() if "title" in v}
-    except Exception:
+        raw = ask(
+            f"Translate this YouTube title and short description into these language codes: {LANGS}. "
+            "Make titles catchy and natural, not word-for-word. Keep the same meaning. "
+            f"Title: {title}\nDescription: {desc}\n"
+            'Return JSON like {"fr": {"title": "...", "description": "..."}}, one key per language code.'
+        )
+        out = {}
+        for code, v in raw.items():
+            if code in LANGS and isinstance(v, dict) and v.get("title"):
+                out[code] = {
+                    "title": clean_tags(v["title"])[:95],
+                    "description": clean_tags(v.get("description", desc))[:4500],
+                }
+        return out
+    except Exception as e:
+        print("Translation skipped:", e)
         return {}
