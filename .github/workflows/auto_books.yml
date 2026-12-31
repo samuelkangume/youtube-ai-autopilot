@@ -1,106 +1,61 @@
-import os
-import json
-import base64
-import requests
-import google.generativeai as genai
-from fpdf import FPDF
+name: Digital Product Factory (Mon, Wed, Fri)
 
-def _d(b64_str):
-    return base64.b64decode(b64_str).decode("utf-8")
+on:
+  schedule:
+    - cron: '0 12 * * 1,3,5'
+  workflow_dispatch:
 
-genai.configure(api_key=os.environ["GEMINI_API_KEY"])
-model = genai.GenerativeModel("gemini-3.5-flash-lite")
+permissions:
+  contents: write
 
-BOOKS_FILE = "books.json"
-OUT_DIR = "generated_books"
-os.makedirs(OUT_DIR, exist_ok=True)
+concurrency:
+  group: digital-product-factory
+  cancel-in-progress: false
 
-def generate_ebook_pdf(niche_topic):
-    prompt = f"""
-    Write a high-value, practical 6-chapter playbook in English about: {niche_topic}.
-    Return ONLY valid JSON with this exact structure:
-    {{
-      "book_title": "Catchy Commercial Title",
-      "sales_description": "Persuasive 3-sentence product description for Gumroad",
-      "topics": "comma, separated, keywords, matching, youtube, videos",
-      "chapters": [
-        {{"heading": "Chapter 1 Title", "content": "Detailed actionable advice (250 words)..."}}
-      ]
-    }}
-    """
-    res = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
-    data = json.loads(res.text, strict=False)
+jobs:
+  make_product:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
 
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 20)
-    pdf.multi_cell(0, 12, data["book_title"].encode("latin-1", "replace").decode("latin-1"))
-    pdf.ln(8)
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    for ch in data["chapters"]:
-        pdf.set_font("Helvetica", "B", 14)
-        pdf.multi_cell(0, 9, ch["heading"].encode("latin-1", "replace").decode("latin-1"))
-        pdf.ln(2)
-        pdf.set_font("Helvetica", "", 11)
-        pdf.multi_cell(0, 7, ch["content"].encode("latin-1", "replace").decode("latin-1"))
-        pdf.ln(6)
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
-    safe_name = "".join(c if c.isalnum() else "_" for c in data["book_title"])[:40]
-    pdf_filename = f"{safe_name}.pdf"
-    pdf_path = os.path.join(OUT_DIR, pdf_filename)
-    pdf.output(pdf_path)
-    return data, pdf_filename
+      - name: Install fonts and Python packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-dejavu-core
+          python -m pip install google-genai edge-tts gTTS requests Pillow google-api-python-client google-auth fpdf2 python-docx
 
-def publish_to_gumroad(book_data, pdf_filename, price_cents=1900):
-    token = os.environ["GUMROAD_ACCESS_TOKEN"]
-    repo = os.environ.get("GITHUB_REPOSITORY", "")
-    raw_base = _d("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tLw==")
-    direct_pdf_url = f"{raw_base}{repo}/main/{OUT_DIR}/{pdf_filename}"
+      - name: Write, design and publish the product
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          GUMROAD_ACCESS_TOKEN: ${{ secrets.GUMROAD_ACCESS_TOKEN }}
+          BOOK_PRICE_CENTS: ${{ vars.BOOK_PRICE_CENTS || '2700' }}
+        run: python book_factory.py
 
-    endpoint = _d("aHR0cHM6Ly9hcGkuZ3Vtcm9hZC5jb20vdjIvcHJvZHVjdHM=")
-    receipt_msg = (
-        f"Thank you for your purchase! Download your complete PDF guide immediately here:\n"
-        f"{direct_pdf_url}\n\n"
-        f"(Bookmark this link anytime to re-download your copy.)"
-    )
+      - name: Upload PDF, manuscript, cover and listing for Selar and KDP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: digital-product-${{ github.run_number }}
+          path: products/
+          retention-days: 30
+          if-no-files-found: ignore
 
-    payload = {
-        "access_token": token,
-        "native_type": "ebook",
-        "name": book_data["book_title"],
-        "description": book_data["sales_description"],
-        "custom_receipt": receipt_msg,
-        "price": price_cents,
-        "price_currency_type": "usd",
-        "published": "true"
-    }
-    r = requests.post(endpoint, data=payload, timeout=30)
-    resp = r.json()
-    if resp.get("success"):
-        product = resp["product"]
-        return product.get("short_url") or (_d("aHR0cHM6Ly9ndW1yb2FkLmNvbS9sLw==") + product.get("custom_permalink", ""))
-    raise RuntimeError(f"Gumroad API error: {resp}")
-
-def update_books_json(book_data, live_url):
-    if os.path.exists(BOOKS_FILE):
-        with open(BOOKS_FILE, "r", encoding="utf-8") as f:
-            books = json.load(f)
-    else:
-        books = []
-
-    books.append({
-        "title": book_data["book_title"],
-        "url": live_url,
-        "topics": book_data["topics"]
-    })
-
-    with open(BOOKS_FILE, "w", encoding="utf-8") as f:
-        json.dump(books, f, ensure_ascii=False, indent=2)
-
-if __name__ == "__main__":
-    niche = os.environ.get("BOOK_NICHE", "Secret Wealth Habits & High-Income AI Automation Blueprint")
-    data, pdf_filename = generate_ebook_pdf(niche)
-    url = publish_to_gumroad(data, pdf_filename, price_cents=1900)
-    update_books_json(data, url)
-    print(f"100% Automated! Live Gumroad URL added to books.json: {url}")
+      - name: Save book list and niche counter
+        if: success()
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add books.json books_state.json
+          git commit -m "Add new digital product" || exit 0
+          git pull --rebase
+          git push
