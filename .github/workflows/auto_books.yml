@@ -1,0 +1,44 @@
+name: Weekly Automated Gumroad Ebook & Books JSON Updater
+
+on:
+  schedule:
+    - cron: '0 10 * * 0' # Runs every Sunday at 10:00 UTC (13:00 EAT)
+  workflow_dispatch:
+    inputs:
+      niche:
+        description: 'Topic for the new ebook or bundle'
+        required: false
+        default: 'Secret Wealth Habits & High-Income AI Automation Blueprint'
+
+permissions:
+  contents: write
+
+jobs:
+  build_and_publish_book:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests google-generativeai fpdf
+
+      - name: Generate Book & Publish to Gumroad
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GUMROAD_ACCESS_TOKEN: ${{ secrets.GUMROAD_ACCESS_TOKEN }}
+          BOOK_NICHE: ${{ github.event.inputs.niche || 'Secret Wealth Habits & High-Income AI Automation Blueprint' }}
+        run: python auto_book_builder.py
+
+      - name: Save Generated PDF & Updated books.json
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add books.json generated_books/
+          git commit -m "Auto-publish new Gumroad book and update books.json" || exit 0
+          git push
