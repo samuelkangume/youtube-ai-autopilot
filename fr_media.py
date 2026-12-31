@@ -1,167 +1,118 @@
 import os
-import io
-import time
+import json
 import base64
 import asyncio
-import urllib.parse
-import requests
-import subprocess
-import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance
-import edge_tts
-from gtts import gTTS
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+from fr_story import build_script, translate_metadata
+from fr_media import make_audio, make_images, make_thumbnail, compile_video
 
-S = chr(47)
+OUT_DIR = "build_fr"
+STATE_FILE = "episode_state.json"
+BOOKS_FILE = "books.json"
+os.makedirs(OUT_DIR, exist_ok=True)
 
-LOCK = (
-    "3D Blender render style cartoon illustration, main character Leo is a smooth glossy white round-headed stickman boy "
-    "with large expressive black eyes wearing a bright red varsity jacket with white sleeves and black sneakers, "
-    "interacting with expressive 3D stylized cartoon family members (Grandma, Dad, Mom), "
-    "Pixar-inspired soft global illumination, ambient occlusion, vibrant cinematic colors, 16:9 widescreen -- "
-)
+def _d(b64_str):
+    return base64.b64decode(b64_str).decode("utf-8")
 
-VOICE_MAP = {
-    "NARRATOR": ("en-US-AndrewNeural", "+8%", "+0Hz"),
-    "MALE": ("en-US-BrianNeural", "+5%", "-2Hz"),
-    "MALE_2": ("en-GB-RyanNeural", "+3%", "-5Hz"),
-    "FEMALE": ("en-US-AvaNeural", "+5%", "+3Hz"),
-}
-
-async def make_audio(scenes, out_dir):
-    files = []
-    for i, s in enumerate(scenes):
-        voice, rate, pitch = VOICE_MAP.get(s.get("speaker"), ("en-US-AndrewNeural", "+8%", "+0Hz"))
-        raw_path = os.path.join(out_dir, f"raw_{i:03d}.mp3")
-        final_path = os.path.join(out_dir, f"a_{i:03d}.mp3")
-        saved = False
-        for attempt in range(3):
-            try:
-                comm = edge_tts.Communicate(s["text"], voice, rate=rate, pitch=pitch)
-                await comm.save(raw_path)
-                if os.path.exists(raw_path) and os.path.getsize(raw_path) > 500:
-                    saved = True
-                    break
-            except Exception:
-                await asyncio.sleep(2 * (attempt + 1))
-        if not saved:
-            gTTS(text=s["text"], lang="en").save(raw_path)
-
-        if i > 0 and i % 3 == 0:
-            subprocess.run([
-                "ffmpeg", "-y", "-i", raw_path,
-                "-f", "lavfi", "-t", "0.14", "-i", "sine=frequency=520:sample_rate=24000",
-                "-filter_complex", "[1:a]afade=t=out:st=0.02:d=0.12,volume=0.14[sfx];[0:a][sfx]amix=inputs=2:duration=first",
-                "-c:a", "libmp3lame", "-q:a", "4", final_path
-            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            os.replace(raw_path, final_path)
-
-        await asyncio.sleep(0.25)
-        files.append(final_path)
-    return files
-
-def gen_google_img(prompt_text, out_path):
-    api_key = os.environ.get("GEMINI_API_KEY", "")
-    url = f"https:{S}{S}https://googleapis.com{S}v1beta{S}models{S}imagen-3.0-generate-002:predict"
-    payload = {"instances": [{"prompt": prompt_text}], "parameters": {"sampleCount": 1, "aspectRatio": "16:9"}}
+def pick_best_book(story_title):
+    default_url = os.environ.get("SELAR_PRODUCT_LINK", _d("aHR0cHM6Ly9zZWxhci5jbw=="))
+    if not os.path.exists(BOOKS_FILE):
+        return "Leo's Complete Psychological & Mindset Guide", default_url
     try:
-        r = requests.post(url, params={"key": api_key}, json=payload, timeout=45)
-        if r.status_code == 200:
-            preds = r.json().get("predictions", [])
-            if preds and "bytesBase64Encoded" in preds[0]:
-                img_bytes = base64.b64decode(preds[0]["bytesBase64Encoded"])
-                Image.open(io.BytesIO(img_bytes)).convert("RGB").resize((1280, 720)).save(out_path, quality=95)
-                return True
+        with open(BOOKS_FILE, "r", encoding="utf-8") as f:
+            books = json.load(f)
+        if not books:
+            return "Leo's Complete Psychological & Mindset Guide", default_url
+        title_lower = story_title.lower()
+        best_book = books[0]
+        best_score = -1
+        for book in books:
+            keywords = [k.strip().lower() for k in book.get("topics", "").split(",") if k.strip()]
+            score = sum(1 for kw in keywords if kw in title_lower)
+            if score > best_score:
+                best_score = score
+                best_book = book
+        return best_book["title"], best_book["url"]
     except Exception:
-        pass
-    return False
+        return "Leo's Complete Psychological & Mindset Guide", default_url
 
-def make_images(scenes, out_dir):
-    files = []
-    poll_base = f"https:{S}{S}image.pollinations.ai{S}prompt{S}"
-    for i, s in enumerate(scenes):
-        full_prompt = LOCK + s.get("visual_en", "Main character talking with Grandma in a cozy room")
-        path = os.path.join(out_dir, f"i_{i:03d}.jpg")
-        ok = gen_google_img(full_prompt, path)
-        if not ok:
-            q = urllib.parse.quote(full_prompt)
-            for _ in range(3):
-                try:
-                    r = requests.get(f"{poll_base}{q}?width=1280&height=720&nologo=true&seed={4000+i}", timeout=60)
-                    if r.status_code == 200 and len(r.content) > 5000:
-                        with open(path, "wb") as f:
-                            f.write(r.content)
-                        ok = True
-                        break
-                except Exception:
-                    time.sleep(2)
-        if not ok:
-            if files:
-                Image.open(files[-1]).save(path)
-            else:
-                Image.new("RGB", (1280, 720), (30, 30, 45)).save(path)
-        files.append(path)
-    return files
+def upload_video(video_path, thumb_path, title, ep, pin_question):
+    token_endpoint = _d("aHR0cHM6Ly9vYXV0aDIuZ29vZ2xlYXBpcy5jb20vdG9rZW4=")
+    scope_upload = _d("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vYXV0aC95b3V0dWJlLnVwbG9hZA==")
+    scope_ssl = _d("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vYXV0aC95b3V0dWJlLmZvcmNlLXNzbA==")
 
-def make_thumbnail(img_left, img_right, out_path="thumb_fr.jpg"):
-    w, h = 1280, 720
-    l = Image.open(img_left).resize((w, h)).crop((0, 0, w // 2, h))
-    r = Image.open(img_right).resize((w, h)).crop((w // 2, 0, w, h))
-    l = ImageEnhance.Contrast(Image.blend(l, Image.new("RGB", l.size, (160, 20, 40)), 0.30)).enhance(1.3)
-    r = ImageEnhance.Color(Image.blend(r, Image.new("RGB", r.size, (255, 200, 30)), 0.22)).enhance(1.4)
-    c = Image.new("RGB", (w, h))
-    c.paste(l, (0, 0))
-    c.paste(r, (w // 2, 0))
-    d = ImageDraw.Draw(c)
-    d.line([(w // 2, 0), (w // 2, h)], fill=(255, 255, 255), width=14)
-    d.polygon([(590, 330), (650, 330), (650, 300), (710, 360), (650, 420), (650, 390), (590, 390)], fill=(255, 230, 0), outline=(0, 0, 0))
-    c.save(out_path, quality=95)
-    return out_path
+    creds = Credentials(
+        token=None,
+        refresh_token=os.environ["YT_REFRESH_TOKEN_22"],
+        token_uri=token_endpoint,
+        client_id=os.environ["YT_CLIENT_ID"],
+        client_secret=os.environ["YT_CLIENT_SECRET"],
+        scopes=[scope_upload, scope_ssl]
+    )
+    yt = build("youtube", "v3", credentials=creds, static_discovery=False)
+    book_title, book_url = pick_best_book(title)
 
-def get_envelopes(aud_path, fps=24):
-    raw = subprocess.run(["ffmpeg", "-i", aud_path, "-f", "s16le", "-ac", "1", "-ar", "16000", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
-    samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
-    if len(samples) == 0:
-        return [0.0]
-    samples = np.abs(samples) / 32768.0
-    step = max(1, 16000 // fps)
-    envs = [float(np.mean(samples[j:j + step])) for j in range(0, len(samples), step)]
-    peak = max(envs) if max(envs) > 0 else 1.0
-    return [min(1.0, e / peak) for e in envs]
+    desc = (
+        f"📖 Unlock {book_title} — Protect Your Heart, Money & Dignity:\n"
+        f"👉 Download the complete guide here: {book_url}\n\n"
+        f"What if your own family had been secretly training you since birth without you knowing? Stay until the very last minute to see the shocking reveal!\n"
+        f"🔔 Subscribe so you don't miss tomorrow's episode!\n\n"
+        f"#whatif #toi #animation #3danimation #storytime #secrettraining #family #superhuman"
+    )
+    locs = translate_metadata(title[:95], desc)
 
-def compile_video(images, audios, out_dir, scenes, final_mp4="episode_fr.mp4"):
-    txt = os.path.join(out_dir, "list.txt")
-    with open(txt, "w", encoding="utf-8") as f:
-        for i, (img, aud) in enumerate(zip(images, audios)):
-            seg = os.path.join(out_dir, f"s_{i:03d}.mp4")
-            speaker = scenes[i].get("speaker", "NARRATOR") if i < len(scenes) else "MALE"
-            if speaker == "NARRATOR":
-                z = "min(zoom+0.0018,1.18)" if i % 2 == 0 else "max(1.18-0.0018*on,1.0)"
-                vf = f"scale=1280:720,zoompan=z='{z}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=24"
-                subprocess.run([
-                    "ffmpeg", "-y", "-loop", "1", "-i", img, "-i", aud,
-                    "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage",
-                    "-c:a", "aac", "-b:a", "128k", "-shortest", seg
-                ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            else:
-                envs = get_envelopes(aud, fps=24)
-                base_img = Image.open(img).convert("RGB").resize((1280, 720))
-                proc = subprocess.Popen([
-                    "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
-                    "-s", "1280x720", "-pix_fmt", "rgb24", "-r", "24", "-i", "-",
-                    "-i", aud, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "128k", "-shortest", seg
-                ], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                for level in envs:
-                    scale = 1.0 + (0.05 * level)
-                    nw, nh = int(1280 * scale), int(720 * scale)
-                    zoomed = base_img.resize((nw, nh), Image.BILINEAR)
-                    left = (nw - 1280) // 2
-                    hop = int(16 * level)
-                    top = min(nh - 720, max(0, ((nh - 720) // 2) + hop))
-                    proc.stdin.write(zoomed.crop((left, top, left + 1280, top + 720)).tobytes())
-                proc.stdin.close()
-                proc.wait()
-            f.write(f"file 's_{i:03d}.mp4'\n")
-    subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", txt, "-c", "copy", final_mp4], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return final_mp4
+    body = {
+        "snippet": {
+            "title": title[:95],
+            "description": desc,
+            "tags": ["what if", "toi", "3d animation", "storytime", "secret training", "grandma", "dad", "animated story"],
+            "categoryId": "24",
+            "defaultLanguage": "en",
+            "defaultAudioLanguage": "en"
+        },
+        "localizations": locs,
+        "status": {
+            "privacyStatus": "unlisted",
+            "selfDeclaredMadeForKids": False
+        }
+    }
+
+    req = yt.videos().insert(
+        part="snippet,localizations,status",
+        body=body,
+        media_body=MediaFileUpload(video_path, chunksize=-1, resumable=True)
+    )
+    res = req.execute()
+    vid_id = res["id"]
+    yt.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload(thumb_path)).execute()
+
+    try:
+        yt.commentThreads().insert(
+            part="snippet",
+            body={"snippet": {"videoId": vid_id, "topLevelComment": {"snippet": {"textOriginal": pin_question}}}}
+        ).execute()
+    except Exception as e:
+        print(f"Comment note: {e}")
+
+    print(f"SUCCESS! Uploaded Episode {ep}: {_d('aHR0cHM6Ly95b3V0dS5iZS8=')}{vid_id}")
+
+if __name__ == "__main__":
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            state = json.load(f)
+    else:
+        state = {"episode": 1, "last_cliffhanger": "Leo discovers a hidden secret inside his family's basement."}
+    ep = state["episode"]
+    print(f"Starting Episode {ep}...")
+    title, scenes, pin_question = build_script(ep, state["last_cliffhanger"])
+    print(f"Generated {len(scenes)} scenes. Title: {title}")
+    audios = asyncio.run(make_audio(scenes, OUT_DIR))
+    images = make_images(scenes, OUT_DIR)
+    thumb = make_thumbnail(images[1], images[-3])
+    video = compile_video(images, audios, OUT_DIR, scenes)
+    upload_video(video, thumb, title, ep, pin_question)
+
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump({"episode": ep + 1, "last_cliffhanger": scenes[-1]["text"]}, f, ensure_ascii=False, indent=2)
