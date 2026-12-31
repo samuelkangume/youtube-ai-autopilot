@@ -18,6 +18,8 @@ def book_line(title):
     if os.path.exists(BOOKS_FILE):
         with open(BOOKS_FILE, encoding="utf-8") as f:
             books = json.load(f)
+        # skip placeholder links such as PASTE_YOUR_..., they must never reach viewers
+        books = [b for b in books if str(b.get("url", "")).startswith("https://")]
         if books:
             def score(b):
                 return sum(k.strip().lower() in title.lower()
@@ -102,4 +104,4 @@ if __name__ == "__main__":
     state = {"episode": ep + 1, "used": state["used"] + [premise]}
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
-    print("Episode state saved.")aa
+    print("Episode state saved.")
