@@ -30,8 +30,8 @@ jobs:
       - name: Generate and Upload French 3D Episode
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YT_REFRESH_22: ${{ secrets.YT_REFRESH_22 }}
           SELAR_PRODUCT_LINK: ${{ secrets.SELAR_PRODUCT_LINK }}
         run: python french_main.py
