@@ -5,7 +5,7 @@ from google import genai
 from google.genai import types
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-TEXT_MODEL = os.environ.get("TEXT_MODEL", "gemini-3.5-flash-lite")
+TEXT_MODEL = os.environ.get("TEXT_MODEL", "gemini-2.5-flash")
 
 HERO = "Kazi"
 LANGS = ["fr", "es", "pt", "hi", "de", "it", "ar", "ja", "ko", "id", "ru", "tr", "vi", "sw"]
