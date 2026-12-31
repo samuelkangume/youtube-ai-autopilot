@@ -1,43 +1,376 @@
-[
-  {
-    "title": "Les 10 Règles Psychologiques de Léo (Protège Ton Cœur et Ta Famille)",
-    "url": "https://selar.com/72k4701094",
-    "topics": "famille, trahison, amour, mariage, manipulation, argent"
-  },
-  {
-    "title": "Done-For-You AI Receptionist & Automated Media Empire Setup ($1,200 VIP Package)",
-    "url": "PASTE_YOUR_SELAR_1200_VIP_LINK_HERE",
-    "topics": "ai, automation, cyber, saas, tech, business, agency, investing, finance, cashflow, property, real estate"
-  },
-  {
-    "title": "The Complete AI, Wealth & Psychology Mega-Vault ($37 All-in-One Bundle)",
-    "url": "PASTE_YOUR_SELAR_37_MEGA_VAULT_LINK_HERE",
-    "topics": "what if, family, grandma, dad, mom, betrayal, karma, love, history, hypolife, lifespan, vision"
-  },
-  {
-    "title": "The Secret Training Blueprint: 90 Days to Unstoppable Focus (Kindle Edition)",
-    "url": "PASTE_YOUR_KDP_BOOK_1_LINK_HERE",
-    "topics": "training, secret, superhuman, discipline, focus, habits, 10 years"
-  },
-  {
-    "title": "Quiet Wealth: 7 Underground Habits of Self-Made Builders (Kindle Edition)",
-    "url": "PASTE_YOUR_KDP_BOOK_2_LINK_HERE",
-    "topics": "wealth, millionaire, billionaire, money, quiet wealth, trade, modular"
-  },
-  {
-    "title": "Spotting Red Flags: Psychological Self-Defense Manual (Kindle Edition)",
-    "url": "PASTE_YOUR_KDP_BOOK_3_LINK_HERE",
-    "topics": "psychology, manipulation, red flags, fake friends, coldwar, declassified"
-  },
-  {
-    "title": "24/7 AI Receptionists & Workflow Automation for Small Businesses (Kindle Edition)",
-    "url": "PASTE_YOUR_KDP_BOOK_4_LINK_HERE",
-    "topics": "receptionist, small business, leads, software, cybershield"
-  },
-  {
-    "title": "Borderless Income: Building Global Digital Businesses From Anywhere (Kindle Edition)",
-    "url": "PASTE_YOUR_KDP_BOOK_5_LINK_HERE",
-    "topics": "visa, nomad, global, remote, borderless, online business"
-  }
+import os
+import io
+import re
+import json
+import math
+import time
+import html
+import base64
+import textwrap
+import requests
+from google import genai
+from google.genai import types
+from docx import Document
+from fpdf import FPDF
+from PIL import Image, ImageDraw, ImageFont
+
+# ---------- settings ----------
+BOOKS_FILE = "books.json"
+STATE_FILE = "books_state.json"
+OUT_ROOT = "products"
+PRICE_CENTS = max(2000, int(os.environ.get("BOOK_PRICE_CENTS", "2700")))   # never below $20
+TEXT_MODEL = os.environ.get("TEXT_MODEL", "gemini-3.5-flash-lite")
+MIN_WORDS = 2500
+MIN_CHAPTERS = 6
+CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+COVER_W, COVER_H = 1600, 2560
+GUMROAD_API = "https://api.gumroad.com/v2"
+
+client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+NICHES = [
+    "Spotting manipulation, red flags and fake friends in relationships, family and work",
+    "Protecting your money from scams, hidden fees and bad deals",
+    "A 90-day focus and discipline routine for busy people",
+    "Quiet wealth habits: saving, simple investing basics and avoiding lifestyle inflation",
+    "Starting a small AI automation service for local businesses",
+    "Setting up a 24/7 AI receptionist and lead follow-up for a small business",
+    "Building a remote income stream you can run from anywhere",
+    "Money and family: boundaries, loans and trust",
+    "Practical AI tools for writing, research and everyday productivity",
+    "Side hustles you can start with only a laptop and a phone",
+    "Real estate basics for first-time buyers and renters",
+    "Creating, pricing and selling your first digital guide",
 ]
 
+DISCLAIMER = ("This guide is for general education and personal development. It is not financial, "
+              "legal, medical or professional advice. Check your local rules before acting on any idea in it.")
+
+
+# ---------- 1. writing the book ----------
+def ask_json(prompt, tries=3):
+    last = None
+    for n in range(tries):
+        try:
+            res = client.models.generate_content(
+                model=TEXT_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json"),
+            )
+            return json.loads(res.text, strict=False)
+        except Exception as e:
+            last = e
+            time.sleep(10 * (n + 1))
+    raise RuntimeError(f"Gemini failed: {last}")
+
+
+def write_book(niche, existing_titles):
+    recent = existing_titles[-30:]
+    prompt = f"""You write original, practical digital guides in clear English for paying readers.
+Niche: {niche}
+Do not reuse these existing titles or their angles: {recent}
+
+Write a complete guide with exactly 8 chapters. Each chapter is 380 to 450 words with concrete steps,
+realistic examples and a short checklist written as plain sentences. No markdown symbols, no filler,
+no invented statistics, no guaranteed income or results, no claims about real named people.
+
+Return ONLY valid JSON with this exact structure:
+{{
+  "book_title": "Specific commercial title, max 70 characters",
+  "subtitle": "One clear benefit line, max 90 characters",
+  "sales_description": "Three honest sentences for the product page. No income promises.",
+  "kdp_description": "An Amazon description of about 150 words.",
+  "keywords": ["seven", "search", "keywords", "or", "short", "phrases", "here"],
+  "topics": "comma, separated, keywords, for matching videos",
+  "chapters": [
+    {{"heading": "Chapter title", "content": "Paragraphs separated by blank lines"}}
+  ]
+}}"""
+    return ask_json(prompt)
+
+
+def word_count(text):
+    return len(text.split())
+
+
+def validate(book):
+    for key in ("book_title", "sales_description", "topics", "chapters"):
+        if not book.get(key):
+            raise ValueError(f"missing {key}")
+    if isinstance(book["topics"], list):
+        book["topics"] = ", ".join(map(str, book["topics"]))
+    chapters = [c for c in book["chapters"]
+                if isinstance(c, dict) and c.get("heading") and c.get("content")]
+    if len(chapters) < MIN_CHAPTERS:
+        raise ValueError(f"only {len(chapters)} chapters")
+    words = sum(word_count(c["content"]) for c in chapters)
+    if words < MIN_WORDS:
+        raise ValueError(f"book too short: {words} words")
+    book["chapters"] = chapters
+    book["word_count"] = words
+    book["disclaimer"] = DISCLAIMER
+    book.setdefault("subtitle", "")
+    book.setdefault("kdp_description", book["sales_description"])
+    book.setdefault("keywords", [])
+    if not isinstance(book["keywords"], list):
+        book["keywords"] = [str(book["keywords"])]
+    return book
+
+
+def generate_valid_book(niche, existing_titles, tries=3):
+    last = None
+    for _ in range(tries):
+        try:
+            book = validate(write_book(niche, existing_titles))
+            if book["book_title"] in existing_titles:
+                raise ValueError("title already used")
+            return book
+        except Exception as e:
+            last = e
+            print("book attempt rejected:", e)
+    raise RuntimeError(f"Could not write a valid book: {last}")
+
+
+# ---------- 2. files: PDF, Word, cover, listing ----------
+def clean(text):
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", str(text))
+    text = re.sub(r"^\s*#+\s*", "", text, flags=re.M)
+    return text.strip()
+
+
+def make_pdf(book, out_path):
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.add_font("DejaVu", "", FONT_REG)
+    pdf.add_font("DejaVu", "B", FONT_BOLD)
+
+    pdf.add_page()
+    pdf.set_font("DejaVu", "B", 24)
+    pdf.multi_cell(0, 12, clean(book["book_title"]), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.ln(4)
+    pdf.set_font("DejaVu", "", 13)
+    pdf.multi_cell(0, 8, clean(book.get("subtitle", "")), new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.ln(12)
+    pdf.set_font("DejaVu", "", 9)
+    pdf.multi_cell(0, 5, book["disclaimer"], new_x="LMARGIN", new_y="NEXT")
+
+    for ch in book["chapters"]:
+        pdf.add_page()
+        pdf.set_font("DejaVu", "B", 16)
+        pdf.multi_cell(0, 9, clean(ch["heading"]), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(3)
+        pdf.set_font("DejaVu", "", 11)
+        for para in clean(ch["content"]).split("\n\n"):
+            if para.strip():
+                pdf.multi_cell(0, 6.5, para.strip(), new_x="LMARGIN", new_y="NEXT")
+                pdf.ln(3)
+    pdf.output(out_path)
+
+
+def make_docx(book, out_path):
+    doc = Document()
+    doc.add_heading(clean(book["book_title"]), level=0)
+    doc.add_paragraph(clean(book.get("subtitle", "")))
+    doc.add_paragraph(book["disclaimer"])
+    for ch in book["chapters"]:
+        doc.add_page_break()
+        doc.add_heading(clean(ch["heading"]), level=1)
+        for para in clean(ch["content"]).split("\n\n"):
+            if para.strip():
+                doc.add_paragraph(para.strip())
+    doc.save(out_path)
+
+
+def _font(path, size):
+    try:
+        return ImageFont.truetype(path, size)
+    except OSError:
+        return ImageFont.load_default(size=size)
+
+
+def cloudflare_image(prompt):
+    """Free picture from Cloudflare Workers AI (FLUX.1 schnell). Returns a PIL image."""
+    url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT_ID']}/ai/run/{CF_MODEL}"
+    r = requests.post(url, headers={"Authorization": f"Bearer {os.environ['CF_API_TOKEN']}"},
+                      json={"prompt": prompt[:2000], "steps": 4}, timeout=180)
+    if r.status_code != 200:
+        raise RuntimeError(f"Cloudflare {r.status_code}: {r.text[:300]}")
+    if r.headers.get("content-type", "").startswith("image/"):
+        raw = r.content
+    else:
+        raw = base64.b64decode(r.json()["result"]["image"])
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+def cover_fill(img, w, h):
+    """Scale and centre-crop an image to exactly w x h without stretching it."""
+    s = max(w / img.width, h / img.height)
+    img = img.resize((math.ceil(img.width * s), math.ceil(img.height * s)), Image.BILINEAR)
+    left, top = (img.width - w) // 2, (img.height - h) // 2
+    return img.crop((left, top, left + w, top + h))
+
+
+def make_cover(book, out_path, seed=1):
+    try:
+        prompt = ("Premium ebook cover background, abstract modern 3D illustration, dramatic light, "
+                  "no text, no letters, no people in focus, vertical composition")
+        base = cover_fill(cloudflare_image(prompt), COVER_W, COVER_H)
+    except Exception as e:
+        print("cover background not generated, using plain colour:", e)
+        base = Image.new("RGB", (COVER_W, COVER_H), (24, 42, 96))
+
+    band = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    ImageDraw.Draw(band).rectangle((0, COVER_H - 980, COVER_W, COVER_H), fill=(0, 0, 0, 185))
+    img = Image.alpha_composite(base.convert("RGBA"), band).convert("RGB")
+
+    d = ImageDraw.Draw(img)
+    title_font = _font(FONT_BOLD, 118)
+    y = COVER_H - 900
+    for line in textwrap.wrap(clean(book["book_title"]), width=16)[:4]:
+        w = d.textlength(line, font=title_font)
+        d.text(((COVER_W - w) / 2, y), line, font=title_font, fill=(255, 230, 0))
+        y += 135
+    sub_font = _font(FONT_REG, 54)
+    y += 30
+    for line in textwrap.wrap(clean(book.get("subtitle", "")), width=34)[:2]:
+        w = d.textlength(line, font=sub_font)
+        d.text(((COVER_W - w) / 2, y), line, font=sub_font, fill=(255, 255, 255))
+        y += 70
+    img.save(out_path, quality=92)
+
+
+def make_listing(book, price_usd, gumroad_url, out_path):
+    keywords = ", ".join(str(k) for k in book.get("keywords", [])[:7])
+    text = f"""{clean(book['book_title'])}
+{'=' * 60}
+
+PRICE: ${price_usd:.2f} (use the same price on Selar and KDP)
+
+1. GUMROAD (automatic, already live)
+   {gumroad_url}
+
+2. SELAR (manual, about 3 minutes)
+   Upload book.pdf as the digital file and cover.jpg as the cover in the File Manager.
+   Title: {book['book_title']}
+   Description: {book['sales_description']}
+
+3. KDP (manual, about 10 minutes)
+   Upload manuscript.docx as the manuscript and cover.jpg as the cover.
+   Title: {book['book_title']}
+   Subtitle: {book.get('subtitle', '')}
+   Description: {book.get('kdp_description', '')}
+   Keywords: {keywords}
+   AI DISCLOSURE: answer YES to "AI-generated text" and YES to "AI-generated images".
+   Rights: confirm you have the rights to publish this content.
+   Royalty note: KDP pays a lower royalty above $9.99, so a lower KDP price may earn more.
+"""
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+# ---------- 3. publishing to Gumroad and the book list ----------
+def _check(r):
+    r.raise_for_status()
+    data = r.json()
+    if not data.get("success"):
+        raise RuntimeError(f"Gumroad error: {data}")
+    return data
+
+
+def upload_pdf(token, path):
+    name = os.path.basename(path)
+    pre = _check(requests.post(f"{GUMROAD_API}/files/presign", params={"access_token": token},
+                               data={"filename": name, "file_size": os.path.getsize(path)}, timeout=60))
+    part = pre["parts"][0]
+    with open(path, "rb") as f:
+        put = requests.put(part["presigned_url"], data=f, timeout=600)
+    put.raise_for_status()
+    etag = put.headers.get("ETag")
+    if not etag:
+        raise RuntimeError("Upload to storage returned no ETag")
+    done = _check(requests.post(f"{GUMROAD_API}/files/complete", params={"access_token": token},
+                                data=[("upload_id", pre["upload_id"]), ("key", pre["key"]),
+                                      ("parts[][part_number]", part["part_number"]),
+                                      ("parts[][etag]", etag)], timeout=120))
+    return done["file_url"]
+
+
+def create_product(token, title, description, price_cents, file_url):
+    html_desc = html.escape(description).replace("\n", "<br>")
+    data = [
+        ("name", title),
+        ("native_type", "ebook"),
+        ("price", str(price_cents)),
+        ("price_currency_type", "usd"),
+        ("description", html_desc),
+        ("files[][url]", file_url),
+    ]
+    r = _check(requests.post(f"{GUMROAD_API}/products", params={"access_token": token}, data=data, timeout=120))
+    if r.get("warning"):
+        raise RuntimeError(f"Gumroad saved the product as a draft: {r['warning']}")
+    product = r["product"]
+    return product.get("short_url") or product.get("url")
+
+
+def add_to_books(books_file, entry):
+    books = []
+    if os.path.exists(books_file):
+        with open(books_file, encoding="utf-8") as f:
+            books = json.load(f)
+    books.append(entry)
+    with open(books_file, "w", encoding="utf-8") as f:
+        json.dump(books, f, ensure_ascii=False, indent=2)
+
+
+# ---------- 4. the main run ----------
+def load_json(path, default):
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    return default
+
+
+def slugify(text):
+    s = re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
+    return s[:60] or "book"
+
+
+def main():
+    state = load_json(STATE_FILE, {"niche_index": 0})
+    books = load_json(BOOKS_FILE, [])
+    existing = [b.get("title", "") for b in books]
+
+    if os.environ.get("BOOK_NICHE"):
+        niche = os.environ["BOOK_NICHE"]
+    else:
+        idx = state.get("niche_index", 0) % len(NICHES)
+        niche = NICHES[idx]
+        state["niche_index"] = idx + 1
+    print("Niche:", niche)
+
+    book = generate_valid_book(niche, existing)
+    print(f"Written: {book['book_title']} ({book['word_count']} words)")
+
+    out = os.path.join(OUT_ROOT, slugify(book["book_title"]))
+    os.makedirs(out, exist_ok=True)
+    pdf_path = os.path.join(out, "book.pdf")
+    make_pdf(book, pdf_path)
+    make_docx(book, os.path.join(out, "manuscript.docx"))
+    make_cover(book, os.path.join(out, "cover.jpg"), seed=len(books) + 1)
+
+    token = os.environ["GUMROAD_ACCESS_TOKEN"]
+    file_url = upload_pdf(token, pdf_path)
+    url = create_product(token, book["book_title"], book["sales_description"], PRICE_CENTS, file_url)
+    print("Live on Gumroad:", url)
+
+    make_listing(book, PRICE_CENTS / 100, url, os.path.join(out, "listing.txt"))
+    add_to_books(BOOKS_FILE, {"title": book["book_title"], "url": url, "topics": book["topics"]})
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+    print("Done. Files for Selar and KDP are in", out)
+
+
+if __name__ == "__main__":
+    main()
