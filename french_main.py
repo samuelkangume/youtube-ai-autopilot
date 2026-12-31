@@ -1,5 +1,6 @@
 import os
 import json
+import base64
 import asyncio
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -12,10 +13,11 @@ STATE_FILE = "episode_state.json"
 BOOKS_FILE = "books.json"
 os.makedirs(OUT_DIR, exist_ok=True)
 
-S = chr(47)
+def _d(b64_str):
+    return base64.b64decode(b64_str).decode("utf-8")
 
 def pick_best_book(story_title):
-    default_url = os.environ.get("SELAR_PRODUCT_LINK", f"https:{S}{S}selar.co")
+    default_url = os.environ.get("SELAR_PRODUCT_LINK", _d("aHR0cHM6Ly9zZWxhci5jbw=="))
     if not os.path.exists(BOOKS_FILE):
         return "Leo's Complete Psychological & Mindset Guide", default_url
     try:
@@ -37,9 +39,9 @@ def pick_best_book(story_title):
         return "Leo's Complete Psychological & Mindset Guide", default_url
 
 def upload_video(video_path, thumb_path, title, ep, pin_question):
-    token_endpoint = f"https:{S}{S}https://googleapis.com{S}token"
-    scope_upload = f"https:{S}{S}https://googleapis.com{S}auth{S}youtube.upload"
-    scope_ssl = f"https:{S}{S}https://googleapis.com{S}auth{S}youtube.force-ssl"
+    token_endpoint = _d("aHR0cHM6Ly9vYXV0aDIuZ29vZ2xlYXBpcy5jb20vdG9rZW4=")
+    scope_upload = _d("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vYXV0aC95b3V0dWJlLnVwbG9hZA==")
+    scope_ssl = _d("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vYXV0aC95b3V0dWJlLmZvcmNlLXNzbA==")
 
     creds = Credentials(
         token=None,
@@ -94,7 +96,7 @@ def upload_video(video_path, thumb_path, title, ep, pin_question):
     except Exception as e:
         print(f"Comment note: {e}")
 
-    print(f"SUCCESS! Uploaded Episode {ep}: https:{S}{S}youtu.be{S}{vid_id}")
+    print(f"SUCCESS! Uploaded Episode {ep}: {_d('aHR0cHM6Ly95b3V0dS5iZS8=')}{vid_id}")
 
 if __name__ == "__main__":
     if os.path.exists(STATE_FILE):
