@@ -31,7 +31,7 @@ def book_line(title):
 def upload(video, thumb, outline):
     creds = Credentials(
         token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN_22"],
+        refresh_token=os.environ["YT_REFRESH_22"],
         token_uri="https://oauth2.googleapis.com/token",
         client_id=os.environ["YOUTUBE_CLIENT_ID"],
         client_secret=os.environ["YOUTUBE_CLIENT_SECRET"],
