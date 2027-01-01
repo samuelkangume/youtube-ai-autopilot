@@ -17,10 +17,11 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 
 def real_books():
-    if not os.path.exists(BOOKS_FILE):
+    if not os.path.exists(BOOKS_FILE) or os.path.getsize(BOOKS_FILE) == 0:
         return []
     with open(BOOKS_FILE, encoding="utf-8") as f:
-        books = json.load(f)
+        raw = f.read().strip()
+        books = json.loads(raw) if raw else []
     # a placeholder such as PASTE_YOUR_... must never reach viewers
     return [b for b in books if str(b.get("url", "")).startswith("https://")]
 
@@ -95,6 +96,12 @@ def upload(video, thumb, outline):
     short = (f"{outline.get('big_question', '')} Watch to the end for the answer.\n\n"
              f"{outline.get('pin_question', '')}\n\n"
              "Animated fiction made with AI tools.")
+    try:
+        localizations = translate_metadata(title, short)
+    except Exception as e:
+        print("Metadata translation failed, uploading without localizations:", e)
+        localizations = {}
+
     body = {
         "snippet": {
             "title": title,
@@ -104,11 +111,15 @@ def upload(video, thumb, outline):
             "defaultLanguage": "en",
             "defaultAudioLanguage": "en",
         },
-        "localizations": translate_metadata(title, short),
         "status": {"privacyStatus": PRIVACY, "selfDeclaredMadeForKids": False},
     }
+    parts = "snippet,status"
+    if localizations:
+        body["localizations"] = localizations
+        parts = "snippet,localizations,status"
+
     request = yt.videos().insert(
-        part="snippet,localizations,status",
+        part=parts,
         body=body,
         media_body=MediaFileUpload(video, chunksize=8 * 1024 * 1024, resumable=True),
     )
@@ -135,9 +146,11 @@ def upload(video, thumb, outline):
 
 if __name__ == "__main__":
     state = {"episode": 1, "used": []}
-    if os.path.exists(STATE_FILE):
+    if os.path.exists(STATE_FILE) and os.path.getsize(STATE_FILE) > 0:
         with open(STATE_FILE, encoding="utf-8") as f:
-            state.update(json.load(f))
+            raw_state = f.read().strip()
+            if raw_state:
+                state.update(json.loads(raw_state))
 
     ep = state["episode"]
     maybe_make_book(ep)
