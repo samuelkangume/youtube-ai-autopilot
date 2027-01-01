@@ -5,7 +5,7 @@ from google import genai
 from google.genai import types
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-TEXT_MODEL = os.environ.get("TEXT_MODEL", "gemini-2.5-flash")
+TEXT_MODEL = os.environ.get("TEXT_MODEL", "gemini-3.5-flash-lite")
 
 HERO = "Kazi"
 LANGS = ["fr", "es", "pt", "hi", "de", "it", "ar", "ja", "ko", "id", "ru", "tr", "vi", "sw"]
@@ -45,8 +45,9 @@ def make_outline(premise, used):
         f"The viewer IS the hero, {HERO}, age 15. Premise: {premise}\n"
         f"Do not copy any existing channel's story. Avoid these earlier stories: {used[-20:]}.\n"
         "Rules: the first sentence drops us into danger or shock. One big question is opened in the first "
-        "15 seconds and ANSWERED clearly in act 5. Every act ends on a new smaller question. Include real "
-        "emotion (fear, shame, love, sacrifice, victory), one surprise twist, and family the viewer cares about.\n"
+        "15 seconds and ANSWERED clearly in act 5. Every act ends on a new smaller question. The story centres "
+        "on the viewer's own family (a parent, sibling or grandparent), and ends on an emotional family moment, "
+        "not just a personal win. Include real emotion (fear, shame, love, sacrifice, victory) and one surprise twist.\n"
         'Return JSON: {"title": "max 65 chars, catchy, with ALL-CAPS power words", "thumb_text": "2-4 words", '
         '"thumb_visual": "one dramatic moment", "big_question": "...", "answer": "...", '
         '"acts": ["beats of act 1", "act 2", "act 3", "act 4", "act 5"], '
@@ -62,7 +63,7 @@ def write_act(outline, n, previous, fix=""):
         "Write 22 scenes, 26-32 words each. Short punchy sentences. Mostly dialogue and action. No filler. "
         f"Speakers: NARRATOR, MALE ({HERO}), MALE_2 (older man or rival), FEMALE (mother, grandma, friend). "
         + ("Scene 1 is a shocking hook under 14 words. " if n == 0 else "")
-        + ("Answer the big question fully, give an emotional ending, then one line inviting a comment. " if n == 4 else "")
+        + ("Answer the big question fully, give an emotional family ending, then one line inviting a comment. " if n == 4 else "")
         + "visual: describe only this frame (action, faces, place, camera angle). "
         "emotion: calm, shock, sad or happy. caption: 0-3 big words on key moments only, otherwise empty.\n"
         'Return a JSON array: [{"speaker":"","text":"","visual":"","emotion":"","caption":""}]'
@@ -91,7 +92,7 @@ def build_script(ep, used):
         premise = PREMISES[ep - 1]
     else:
         premise = ask(
-            f"Invent one fresh, emotional 'What if you...' premise unlike these: {used[-30:]}. "
+            f"Invent one fresh, emotional 'What if you...' premise about family, unlike these: {used[-30:]}. "
             "Reply with the question only.",
             as_json=False,
         )
